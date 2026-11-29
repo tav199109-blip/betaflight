@@ -1,4 +1,5 @@
 # Betaflight VTOL (feature/mixer-profiles) - tilt-rotor like the HEEWING T-1 Ranger VTOL
+# Motors: 3 x 2807 1300KV with 7" props, 6S LiPo 5000 mAh, 4in1 ESC 60 A
 # Two front motors on tilt servos, one rear lift motor, ailerons, elevator.
 # Profile 1 = airplane (FW), profile 2 = multirotor (MC), the INAV/HeeWing order.
 # Flash with "Full chip erase" first. Test WITHOUT propellers.
@@ -74,8 +75,18 @@ mixer_profile 1
 set mixer_pid_profile_linking = ON
 set mixer_profile1_motor_stop = OFF
 set mixer_profile2_motor_stop = OFF
-# PID profile 1 (airplane) starts with the multirotor defaults. They are too high
-# for control surfaces: lower them before the first airplane flight.
+# Starting PIDs. PID profile 1 (CLI "profile 0") = airplane, PID profile 2 ("profile 1") = multirotor.
+# Airplane: control surfaces need much less than the multirotor defaults.
+profile 0
+set simplified_pids_mode = RPY
+set simplified_master_multiplier = 40
+simplified_tuning apply
+# Multirotor: 7" props are heavier and slower than 5" props, start at 70 %.
+profile 1
+set simplified_pids_mode = RPY
+set simplified_master_multiplier = 70
+simplified_tuning apply
+profile 0
 
 # --- modes: ARM on AUX1, 3-position VTOL switch on channel 9 (AUX5), like HeeWing
 #   low  (900..1300)  = airplane
