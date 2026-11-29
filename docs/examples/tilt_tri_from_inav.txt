@@ -41,7 +41,14 @@ smix 6 4 10 75 60 0 100 0
 # --- mixer profile 2: airplane (new)
 # Front motors push, the rear motor stops, the tilt servos go to the
 # position that AUX3 low gave in INAV (rate -75), at the same speed.
-# CHECK THE TILT DIRECTION ON THE BENCH: if the motors tilt the wrong way, use +75.
+# MEASURE ON THE BENCH BEFORE THE FIRST FLIGHT:
+#  1. Direction: in profile 1 move AUX3 up. If the motors tilt forward,
+#     use +R below, else -R.
+#  2. Angle: rate 75 = 375 us of servo travel = only 34 deg for a servo with
+#     90 deg / 1000 us (45 deg for 120 deg / 1000 us). An airplane needs about 90 deg.
+#     R = needed_us / 500 * 100, where needed_us = angle / (servo deg per us).
+#     R is at most 100 (500 us). For more travel, add a second "smix <n> <servo> 15 ..."
+#     rule and widen the servo end points (Betaflight allows 500..2500 us).
 set mixer_profile2_platform = AIRPLANE
 mixer_profile 2
 mmix reset
@@ -57,6 +64,8 @@ smix 4 4 15 -75 60 0 100 0
 mixer_profile 1
 
 set mixer_pid_profile_linking = ON
+# PID profile 2 (airplane) starts with the multirotor defaults (P 45, I 80, D 30).
+# They are too high for control surfaces: lower them before the first airplane flight.
 set mixer_profile1_motor_stop = OFF
 set mixer_profile2_motor_stop = FEATURE
 
