@@ -1,0 +1,43 @@
+# Publishes the VTOL Mixer editor (tools/vtol-mixer) on GitHub Pages.
+# Enable it one time: Settings -> Pages -> Source: GitHub Actions.
+
+name: VTOL Mixer page
+
+on:
+  push:
+    branches:
+      - 'feature/**'
+    paths:
+      - 'tools/vtol-mixer/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Prepare the page
+        run: |
+          mkdir -p _site
+          cp tools/vtol-mixer/index.html _site/index.html
+
+      - name: Upload the page
+        uses: actions/upload-pages-artifact@v3
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
