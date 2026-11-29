@@ -19,14 +19,14 @@ set dshot_bidir = ON
 set dshot_bitbang = OFF
 set motor_poles = 14
 
-# --- battery: 6S Li-ion 5000 mAh (voltages in 0.01 V)
-# An empty 6S Li-ion pack (18.0 V) would be detected as 5S, so force 6 cells.
+# --- battery: 6S LiPo 5000 mAh (voltages in 0.01 V)
+# A discharged 6S pack (19.8 V) can be detected as 5S, so force 6 cells.
 set force_battery_cell_count = 6
 set bat_capacity = 5000
-set vbat_max_cell_voltage = 420
+set vbat_max_cell_voltage = 430
 set vbat_full_cell_voltage = 410
-set vbat_warning_cell_voltage = 320
-set vbat_min_cell_voltage = 300
+set vbat_warning_cell_voltage = 350
+set vbat_min_cell_voltage = 330
 
 # --- servo end points: servo <n> <min> <max> <middle> <rate> <forward>
 servo 0 850 2050 1500 100 -1
