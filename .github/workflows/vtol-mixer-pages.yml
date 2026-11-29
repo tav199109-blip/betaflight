@@ -1,4 +1,4 @@
-# Publishes the VTOL Mixer editor (tools/vtol-mixer) on GitHub Pages.
+# Publishes the VTOL Mixer editor (vtol-mixer) on GitHub Pages.
 # Enable it one time: Settings -> Pages -> Source: GitHub Actions.
 
 name: VTOL Mixer page
@@ -8,7 +8,7 @@ on:
     branches:
       - 'feature/**'
     paths:
-      - 'tools/vtol-mixer/**'
+      - 'vtol-mixer/**'
   workflow_dispatch:
 
 permissions:
@@ -33,7 +33,7 @@ jobs:
       - name: Prepare the page
         run: |
           mkdir -p _site
-          cp tools/vtol-mixer/index.html _site/index.html
+          cp vtol-mixer/index.html _site/index.html
 
       - name: Upload the page
         uses: actions/upload-pages-artifact@v3

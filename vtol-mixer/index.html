@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VTOL Mixer — профили микшера Betaflight</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --ink: #1d2330; --muted: #667085; --line: #e3e6ec;
+    --accent: #e8a500; --accent-ink: #1d2330; --ok: #1f9d55; --warn: #b7791f; --err: #c53030;
+    --fw: #2563eb; --mc: #9333ea; --input: #fbfbfc;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { background: #1d2330; color: #fff; padding: 14px 20px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  header h1 span { color: var(--accent); }
+  .status { font-size: 12px; padding: 3px 10px; border-radius: 99px; background: #3a4255; }
+  .status.on { background: var(--ok); }
+  .status.busy { background: var(--warn); }
+  .status.bad { background: var(--err); }
+  .spacer { flex: 1; }
+  button { font: inherit; border: 1px solid var(--line); background: #fff; color: var(--ink); padding: 7px 13px; border-radius: 7px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: #b8bfcc; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  button.dark { background: #2c3446; color: #fff; border-color: #2c3446; }
+  button.small { padding: 3px 9px; font-size: 12px; }
+  button.icon { padding: 2px 8px; color: var(--muted); }
+  main { max-width: 1320px; margin: 0 auto; padding: 18px 20px 60px; }
+  .notice { background: #fff7e0; border: 1px solid #f3d37a; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; }
+  .notice.err { background: #fdecec; border-color: #f2b8b8; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 10px; }
+  .card h3 { font-size: 13px; margin: 16px 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; display: flex; align-items: center; gap: 8px; }
+  .tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; color: #fff; }
+  .tag.fw { background: var(--fw); } .tag.mc { background: var(--mc); }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .tablewrap { overflow-x: auto; }
+  .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: end; }
+  label.field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  select, input[type=number], input[type=text] { font: inherit; color: var(--ink); background: var(--input); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; }
+  input[type=number] { width: 74px; }
+  table { border-collapse: collapse; width: 100%; }
+  th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600; padding: 4px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 4px 4px; border-bottom: 1px solid #f0f1f4; vertical-align: middle; }
+  td.idx { color: var(--muted); font-variant-numeric: tabular-nums; width: 26px; font-size: 12px; }
+  td select { max-width: 190px; }
+  .empty { color: var(--muted); font-style: italic; padding: 8px 4px; }
+  .warns { margin: 0; padding-left: 18px; }
+  .warns li { margin: 3px 0; }
+  .warns li.warn { color: var(--warn); } .warns li.err { color: var(--err); } .warns li.ok { color: var(--ok); }
+  textarea { width: 100%; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; border: 1px solid var(--line); border-radius: 7px; padding: 10px; background: #fbfbfc; resize: vertical; }
+  #log { height: 180px; background: #141923; color: #c9d1e0; border-color: #141923; }
+  .hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  .pill-help { display: inline-block; font-size: 11px; color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; padding: 1px 6px; }
+  details summary { cursor: pointer; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>VTOL <span>Mixer</span> · Betaflight</h1>
+  <span id="status" class="status">не подключено</span>
+  <span id="fwinfo" style="font-size:12px;color:#aab3c5"></span>
+  <div class="spacer"></div>
+  <button id="btnConnect" class="primary">Подключить FC</button>
+  <button id="btnRead" class="dark" disabled>Прочитать с FC</button>
+  <button id="btnWrite" class="primary" disabled>Записать и сохранить</button>
+  <button id="btnExit" disabled>Выйти без сохранения</button>
+</header>
+
+<main>
+  <div id="noSerial" class="notice err" hidden>
+    Этот браузер не умеет подключаться к USB (нет Web Serial). Откройте страницу в <b>Chrome</b> или <b>Edge</b> на компьютере.
+    Без подключения можно составить микшер и скопировать команды CLI внизу страницы.
+  </div>
+  <div class="notice">
+    Закройте Betaflight App (или отключитесь в нём) перед подключением — порт может занимать только одна программа.
+    Первые проверки — <b>без пропеллеров</b>.
+  </div>
+
+  <div class="card">
+    <h2>Общие настройки</h2>
+    <div class="row">
+      <label class="field">Пресет
+        <select id="preset">
+          <option value="">— выберите —</option>
+          <option value="tilttri">Трикоптер с поворотными передними моторами</option>
+          <option value="quadpusher">Квадро + толкающий мотор</option>
+          <option value="empty">Пустой (очистить всё)</option>
+        </select>
+      </label>
+      <button id="btnPreset">Загрузить пресет</button>
+      <label class="field">Плата
+        <select id="board">
+          <option value="sbf405wing" selected>SpeedyBee F405 WING</option>
+          <option value="generic">другая</option>
+        </select>
+      </label>
+      <label class="field"><span><input type="checkbox" id="pidLinking"> Привязать PID-профили</span>
+        <span class="hint" style="margin:0">профиль микшера 1 → PID 1, профиль 2 → PID 2</span></label>
+    </div>
+    <h3>Тумблер режимов</h3>
+    <div class="row">
+      <label class="field"><span><input type="checkbox" id="auxEnable"> Настроить режимы MIXER PROFILE 2 и MIXER TRANSITION</span></label>
+      <label class="field">Канал
+        <select id="auxChannel"></select>
+      </label>
+      <label class="field">Схема
+        <select id="auxScheme">
+          <option value="3pos">3 положения: низ FW · середина MC + переход · верх MC</option>
+          <option value="2pos">2 положения: низ FW · верх MC (без перехода)</option>
+        </select>
+      </label>
+    </div>
+    <p class="hint">Схема для порядка «профиль 1 = самолёт, профиль 2 = мультиротор», как в INAV. Текущие режимы на FC: <span id="auxCurrent">—</span></p>
+  </div>
+
+  <div class="grid2" id="profiles"></div>
+
+  <div class="card">
+    <h2>Проверка</h2>
+    <ul id="warnings" class="warns"></ul>
+  </div>
+
+  <div class="card">
+    <h2>Команды CLI <button id="btnCopy" class="small">Скопировать</button></h2>
+    <textarea id="cli" rows="12" readonly></textarea>
+    <p class="hint">Эти команды отправляются кнопкой «Записать и сохранить». Их также можно вставить во вкладку CLI в Betaflight App.</p>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>Журнал обмена с FC</summary>
+      <textarea id="log" readonly></textarea>
+    </details>
+  </div>
+</main>
+
+<script>
+// CORE-START — pure functions, also used by the tests
+const MAX_MOTORS = 8;
+const MAX_SERVOS = 8;
+const MAX_SERVO_RULES = 2 * MAX_SERVOS;
+const MODE_PROFILE2 = 59;     // permanent id of MIXER PROFILE 2
+const MODE_TRANSITION = 60;   // permanent id of MIXER TRANSITION
+
+const SERVO_INPUTS = [
+  [0, 'Stab Roll (крен)'], [1, 'Stab Pitch (тангаж)'], [2, 'Stab Yaw (рысканье)'], [3, 'Stab Throttle'],
+  [4, 'RC Roll'], [5, 'RC Pitch'], [6, 'RC Yaw'], [7, 'RC Throttle'],
+  [8, 'RC AUX1'], [9, 'RC AUX2'], [10, 'RC AUX3'], [11, 'RC AUX4'],
+  [12, 'Gimbal Pitch'], [13, 'Gimbal Roll'],
+  [14, 'Mixer Transition (переход)'], [15, 'Max (постоянно +100%)'],
+];
+
+function emptyConfig() {
+  return {
+    mixer: 'CUSTOMAIRPLANE',
+    profile2Platform: 'MULTIROTOR',
+    pidLinking: false,
+    motorStop: ['FEATURE', 'FEATURE'],
+    profiles: [{ motors: [], servos: [] }, { motors: [], servos: [] }],
+    aux: null,  // parsed aux table, from the FC
+  };
+}
+
+function num(v) { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; }
+function fmt(v) { return (Math.round(num(v) * 1000) / 1000).toFixed(3); }
+
+function motorKind(thr) {
+  if (thr > 0) return 'normal';
+  if (thr <= -1.05 && thr >= -2.0) return 'transition';
+  return 'stopped';
+}
+
+// Parse the text of a CLI session. Lines before "mixer_profile 2" belong to profile 1.
+function parseMixerSection(text) {
+  const motors = [], servos = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    let m;
+    if ((m = line.match(/^mmix\s+(\d+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)$/))) {
+      motors[+m[1]] = { thr: num(m[2]), roll: num(m[3]), pitch: num(m[4]), yaw: num(m[5]) };
+    } else if ((m = line.match(/^smix\s+(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)$/))) {
+      servos[+m[1]] = { servo: +m[2], input: +m[3], rate: +m[4], speed: +m[5], min: +m[6], max: +m[7], box: +m[8] };
+    }
+  }
+  return { motors: motors.filter(Boolean), servos: servos.filter(Boolean) };
+}
+
+function parseSettings(text) {
+  const out = {};
+  for (const raw of text.split(/\r?\n/)) {
+    const m = raw.trim().match(/^([a-z0-9_]+)\s*=\s*(\S+)$/);
+    if (m) out[m[1]] = m[2];
+  }
+  return out;
+}
+
+function parseAux(text) {
+  const out = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const m = raw.trim().match(/^aux\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)$/);
+    if (m) out[+m[1]] = { slot: +m[1], mode: +m[2], channel: +m[3], start: +m[4], end: +m[5], logic: +m[6], linked: +m[7] };
+  }
+  return out.filter(Boolean);
+}
+
+function parseMixerName(text) {
+  const m = text.match(/Mixer:\s*([A-Z0-9_]+)/);
+  return m ? m[1] : null;
+}
+
+// Find aux slots for the two modes: reuse their slots, else take free slots.
+function planAux(aux, channel, scheme) {
+  const lines = [];
+  const used = new Set();
+  const isFree = a => a.start === a.end || (a.mode === 0 && a.start === 900 && a.end === 900);
+  const want = [
+    { mode: MODE_PROFILE2, start: 1300, end: 2100 },
+    { mode: MODE_TRANSITION, start: 1300, end: 1700, skip: scheme === '2pos' },
+  ];
+  if (scheme === '2pos') want[0].start = 1500;
+  const table = aux || [];
+  for (const w of want) {
+    let slot = table.find(a => a.mode === w.mode && !isFree(a) && !used.has(a.slot));
+    if (w.skip) {
+      if (slot) { lines.push(`aux ${slot.slot} 0 0 900 900 0 0`); used.add(slot.slot); }
+      continue;
+    }
+    if (!slot) slot = table.find(a => isFree(a) && !used.has(a.slot));
+    if (!slot) return { lines, error: 'Нет свободных строк aux на FC' };
+    used.add(slot.slot);
+    lines.push(`aux ${slot.slot} ${w.mode} ${channel} ${w.start} ${w.end} 0 0`);
+  }
+  return { lines, error: null };
+}
+
+function buildCommands(cfg, opts) {
+  const c = [];
+  c.push(`mixer ${cfg.mixer}`);
+  for (let p = 0; p < 2; p++) {
+    const prof = cfg.profiles[p];
+    c.push(`mixer_profile ${p + 1}`);
+    c.push('mmix reset');
+    prof.motors.forEach((m, i) => c.push(`mmix ${i} ${fmt(m.thr)} ${fmt(m.roll)} ${fmt(m.pitch)} ${fmt(m.yaw)}`));
+    if (p === 1) {
+      // "smix reset" of profile 2 does not change the servo directions
+      c.push('smix reset');
+      prof.servos.forEach((s, i) => c.push(`smix ${i} ${s.servo} ${s.input} ${s.rate} ${s.speed} ${s.min} ${s.max} ${s.box}`));
+    } else {
+      // "smix reset" of profile 1 also clears "smix reverse", so overwrite the rules instead
+      prof.servos.forEach((s, i) => c.push(`smix ${i} ${s.servo} ${s.input} ${s.rate} ${s.speed} ${s.min} ${s.max} ${s.box}`));
+      for (let i = prof.servos.length; i < MAX_SERVO_RULES; i++) c.push(`smix ${i} 0 0 0 0 0 100 0`);
+    }
+  }
+  c.push('mixer_profile 1');
+  c.push(`set mixer_profile2_platform = ${cfg.profile2Platform}`);
+  c.push(`set mixer_pid_profile_linking = ${cfg.pidLinking ? 'ON' : 'OFF'}`);
+  c.push(`set mixer_profile1_motor_stop = ${cfg.motorStop[0]}`);
+  c.push(`set mixer_profile2_motor_stop = ${cfg.motorStop[1]}`);
+  if (opts && opts.aux && cfg.aux) {
+    const plan = planAux(cfg.aux, opts.aux.channel, opts.aux.scheme);
+    c.push(...plan.lines);
+  }
+  return c;
+}
+
+function validate(cfg) {
+  const w = [];
+  const [p1, p2] = cfg.profiles;
+  if (cfg.mixer !== 'CUSTOM' && cfg.mixer !== 'CUSTOMAIRPLANE') {
+    w.push(['err', 'Профиль 1: нужен тип CUSTOM или CUSTOMAIRPLANE.']);
+  }
+  if (p2.motors.length === 0) {
+    w.push(['err', 'В профиле 2 нет моторов — профили микшера не включатся.']);
+  }
+  cfg.profiles.forEach((p, pi) => {
+    const name = `Профиль ${pi + 1}`;
+    if (p.motors.length > MAX_MOTORS) w.push(['err', `${name}: больше ${MAX_MOTORS} моторов.`]);
+    p.motors.forEach((m, i) => {
+      if (m.thr === 0) w.push(['err', `${name}, мотор ${i + 1}: газ 0 обрывает список моторов. Для выключенного мотора используйте тип «Выключен».`]);
+      if (m.thr > 1) w.push(['err', `${name}, мотор ${i + 1}: газ больше 1.0.`]);
+    });
+    if (p.motors.length && !p.motors.some(m => motorKind(m.thr) === 'normal')) {
+      w.push(['warn', `${name}: нет ни одного обычного мотора.`]);
+    }
+    if (p.servos.length > MAX_SERVO_RULES) w.push(['err', `${name}: больше ${MAX_SERVO_RULES} правил серв.`]);
+    p.servos.forEach((s, i) => {
+      const r = `${name}, правило серв ${i + 1}`;
+      if (s.rate === 0) w.push(['err', `${r}: rate 0 обрывает список правил.`]);
+      if (s.rate < -100 || s.rate > 100) w.push(['err', `${r}: rate должен быть от −100 до 100.`]);
+      if (s.speed < 0 || s.speed > 255) w.push(['err', `${r}: speed от 0 до 255.`]);
+      if (!(s.min >= 0 && s.max <= 100 && s.min < s.max)) w.push(['err', `${r}: нужно 0 ≤ min < max ≤ 100.`]);
+      if (s.servo < 0 || s.servo >= MAX_SERVOS) w.push(['err', `${r}: номер сервы от 0 до ${MAX_SERVOS - 1}.`]);
+      if (s.speed > 0 && s.input <= 2) w.push(['warn', `${r}: speed на стабилизации замедлит отклик сервы на PID. Ставьте speed только на наклон (Max, Mixer Transition).`]);
+    });
+  });
+  const hasTransitionMotor = cfg.profiles.some(p => p.motors.some(m => motorKind(m.thr) === 'transition'));
+  const hasTransitionServo = cfg.profiles.some(p => p.servos.some(s => s.input === 14));
+  if (hasTransitionMotor || hasTransitionServo) {
+    w.push(['ok', 'Есть моторы или сервы перехода — они работают при режиме MIXER TRANSITION.']);
+  }
+  if (p1.motors.length !== p2.motors.length && p2.motors.length) {
+    w.push(['ok', `Моторов: ${Math.max(p1.motors.length, p2.motors.length)}. Моторы, которых нет в профиле, будут остановлены.`]);
+  }
+  if (!w.some(x => x[0] === 'err')) w.push(['ok', 'Ошибок не найдено.']);
+  return w;
+}
+
+const PRESETS = {
+  empty: () => ({ ...emptyConfig() }),
+  tilttri: () => {
+    const c = emptyConfig();
+    c.mixer = 'CUSTOMAIRPLANE';
+    c.profile2Platform = 'MULTIROTOR';
+    c.pidLinking = true;
+    c.motorStop = ['FEATURE', 'OFF'];
+    c.profiles[0].motors = [
+      { thr: 1, roll: 0, pitch: 0, yaw: 0 },
+      { thr: 1, roll: 0, pitch: 0, yaw: 0 },
+      { thr: -1, roll: 0, pitch: 0, yaw: 0 },
+    ];
+    c.profiles[0].servos = [
+      { servo: 0, input: 15, rate: 90, speed: 100, min: 0, max: 100, box: 0 },
+      { servo: 1, input: 15, rate: -90, speed: 100, min: 0, max: 100, box: 0 },
+      { servo: 2, input: 0, rate: 100, speed: 0, min: 0, max: 100, box: 0 },
+      { servo: 2, input: 1, rate: 100, speed: 0, min: 0, max: 100, box: 0 },
+      { servo: 3, input: 0, rate: -100, speed: 0, min: 0, max: 100, box: 0 },
+      { servo: 3, input: 1, rate: 100, speed: 0, min: 0, max: 100, box: 0 },
+    ];
+    c.profiles[1].motors = [
+      { thr: 1, roll: 1, pitch: -0.667, yaw: 0 },
+      { thr: 1, roll: -1, pitch: -0.667, yaw: 0 },
+      { thr: 1, roll: 0, pitch: 1.333, yaw: 0 },
+    ];
+    c.profiles[1].servos = [
+      { servo: 0, input: 2, rate: 50, speed: 0, min: 0, max: 100, box: 0 },
+      { servo: 0, input: 14, rate: 30, speed: 100, min: 0, max: 100, box: 0 },
+      { servo: 1, input: 2, rate: 50, speed: 0, min: 0, max: 100, box: 0 },
+      { servo: 1, input: 14, rate: -30, speed: 100, min: 0, max: 100, box: 0 },
+    ];
+    return c;
+  },
+  quadpusher: () => {
+    const c = emptyConfig();
+    c.mixer = 'CUSTOMAIRPLANE';
+    c.profile2Platform = 'MULTIROTOR';
+    c.pidLinking = true;
+    c.motorStop = ['FEATURE', 'OFF'];
+    const stopped = { thr: -1, roll: 0, pitch: 0, yaw: 0 };
+    c.profiles[0].motors = [{ ...stopped }, { ...stopped }, { ...stopped }, { ...stopped }, { thr: 1, roll: 0, pitch: 0, yaw: 0 }];
+    c.profiles[0].servos = [
+      { servo: 0, input: 0, rate: 100, speed: 0, min: 0, max: 100, box: 0 },
+      { servo: 0, input: 1, rate: 100, speed: 0, min: 0, max: 100, box: 0 },
+      { servo: 1, input: 0, rate: -100, speed: 0, min: 0, max: 100, box: 0 },
+      { servo: 1, input: 1, rate: 100, speed: 0, min: 0, max: 100, box: 0 },
+    ];
+    c.profiles[1].motors = [
+      { thr: 1, roll: -1, pitch: 1, yaw: -1 },
+      { thr: 1, roll: -1, pitch: -1, yaw: 1 },
+      { thr: 1, roll: 1, pitch: 1, yaw: 1 },
+      { thr: 1, roll: 1, pitch: -1, yaw: -1 },
+      { thr: -1.3, roll: 0, pitch: 0, yaw: 0 },
+    ];
+    c.profiles[1].servos = [];
+    return c;
+  },
+};
+
+if (typeof module !== 'undefined') {
+  module.exports = { parseMixerSection, parseSettings, parseAux, parseMixerName, planAux, buildCommands, validate, motorKind, PRESETS, emptyConfig };
+}
+// CORE-END
+
+if (typeof document !== 'undefined') {
+  let cfg = emptyConfig();
+  let port = null, reader = null, writer = null, rxText = '', inCli = false, busy = false;
+
+  const $ = id => document.getElementById(id);
+  const logEl = $('log');
+  function log(s) { logEl.value += s; logEl.scrollTop = logEl.scrollHeight; }
+  function setStatus(text, cls) { const el = $('status'); el.textContent = text; el.className = 'status ' + (cls || ''); }
+  function setButtons() {
+    const connected = !!port;
+    $('btnConnect').textContent = connected ? 'Отключить' : 'Подключить FC';
+    $('btnRead').disabled = !connected || busy;
+    $('btnWrite').disabled = !connected || busy;
+    $('btnExit').disabled = !connected || busy;
+    $('btnConnect').disabled = busy;
+  }
+
+  // ---------- UI ----------
+  for (let i = 0; i < 12; i++) {
+    const o = document.createElement('option'); o.value = i; o.textContent = `AUX${i + 1} (канал ${i + 5})`;
+    if (i === 1) o.selected = true;
+    $('auxChannel').appendChild(o);
+  }
+
+  // Pad names on the board for motor and servo outputs
+  const BOARDS = {
+    sbf405wing: {
+      motor: i => i < 2 ? `пад S${i + 1}` : i === 2 ? 'пад LED (DShot) или S11' : 'resource MOTOR',
+      servo: k => `пад S${k + 3}`,
+    },
+    generic: { motor: () => '', servo: () => '' },
+  };
+  function board() { return BOARDS[$('board').value] || BOARDS.generic; }
+
+  function selectHtml(options, value) {
+    return options.map(([v, t]) => `<option value="${v}"${String(v) === String(value) ? ' selected' : ''}>${t}</option>`).join('');
+  }
+
+  function renderProfiles() {
+    const host = $('profiles');
+    host.innerHTML = '';
+    cfg.profiles.forEach((prof, pi) => {
+      const isFw = pi === 0 ? cfg.mixer === 'CUSTOMAIRPLANE' : cfg.profile2Platform === 'AIRPLANE';
+      const card = document.createElement('div');
+      card.className = 'card';
+      const typeSelect = pi === 0
+        ? `<select data-k="mixer">${selectHtml([['CUSTOMAIRPLANE', 'Самолёт (CUSTOMAIRPLANE)'], ['CUSTOM', 'Мультиротор (CUSTOM)']], cfg.mixer)}</select>`
+        : `<select data-k="profile2Platform">${selectHtml([['MULTIROTOR', 'Мультиротор'], ['AIRPLANE', 'Самолёт']], cfg.profile2Platform)}</select>`;
+      card.innerHTML = `
+        <h2>Профиль ${pi + 1} <span class="tag ${isFw ? 'fw' : 'mc'}">${isFw ? 'FW · самолёт' : 'MC · мультиротор'}</span>
+          <span class="pill-help">${pi === 0 ? 'тумблер MIXER PROFILE 2 выкл.' : 'тумблер MIXER PROFILE 2 вкл.'}</span></h2>
+        <div class="row">
+          <label class="field">Тип аппарата ${typeSelect}</label>
+          <label class="field">Стоп моторов на нуле газа
+            <select data-k="motorStop">${selectHtml([['FEATURE', 'как в feature MOTOR_STOP'], ['OFF', 'выкл.'], ['ON', 'вкл.']], cfg.motorStop[pi])}</select></label>
+        </div>
+        <h3>Моторы (mmix) <button class="small" data-act="addMotor">+ мотор</button></h3>
+        <div class="tablewrap"><table><thead><tr><th>#</th><th>Тип</th><th>Газ / обороты</th><th>Roll</th><th>Pitch</th><th>Yaw</th><th></th></tr></thead><tbody class="motors"></tbody></table></div>
+        <h3>Сервы (smix) <button class="small" data-act="addServo">+ правило</button></h3>
+        <div class="tablewrap"><table><thead><tr><th>#</th><th>Серва</th><th>Вход</th><th>Rate %</th><th>Speed</th><th>Min</th><th>Max</th><th>Box</th><th></th></tr></thead><tbody class="servos"></tbody></table></div>
+      `;
+      const mBody = card.querySelector('.motors');
+      if (!prof.motors.length) mBody.innerHTML = `<tr><td colspan="7" class="empty">нет моторов</td></tr>`;
+      prof.motors.forEach((m, i) => {
+        const kind = motorKind(m.thr);
+        const tr = document.createElement('tr');
+        const thrCell = kind === 'normal'
+          ? `<input type="number" step="0.05" min="0.05" max="1" value="${m.thr}" data-f="thr">`
+          : kind === 'transition'
+            ? `<input type="number" step="5" min="5" max="100" value="${Math.round((-m.thr - 1) * 100)}" data-f="tpct"> %`
+            : `<span class="hint">—</span>`;
+        const pad = board().motor(i);
+        tr.innerHTML = `<td class="idx">M${i + 1}${pad ? `<div class="hint" style="margin:0;white-space:nowrap">${pad}</div>` : ''}</td>
+          <td><select data-f="kind">${selectHtml([['normal', 'Обычный'], ['stopped', 'Выключен'], ['transition', 'Переход']], kind)}</select></td>
+          <td>${thrCell}</td>
+          <td><input type="number" step="0.1" value="${m.roll}" data-f="roll" ${kind !== 'normal' ? 'disabled' : ''}></td>
+          <td><input type="number" step="0.1" value="${m.pitch}" data-f="pitch" ${kind !== 'normal' ? 'disabled' : ''}></td>
+          <td><input type="number" step="0.1" value="${m.yaw}" data-f="yaw" ${kind !== 'normal' ? 'disabled' : ''}></td>
+          <td><button class="icon" data-del="${i}" title="Удалить">✕</button></td>`;
+        tr.querySelectorAll('[data-f]').forEach(el => el.addEventListener('change', () => {
+          const f = el.dataset.f;
+          if (f === 'kind') {
+            m.thr = el.value === 'normal' ? 1 : el.value === 'stopped' ? -1 : -1.2;
+            if (el.value !== 'normal') { m.roll = m.pitch = m.yaw = 0; }
+            renderAll();
+            return;
+          }
+          if (f === 'tpct') { const p = Math.min(100, Math.max(5, num(el.value))); m.thr = -(1 + p / 100); }
+          else m[f] = num(el.value);
+          update();
+        }));
+        tr.querySelector('[data-del]').addEventListener('click', () => { prof.motors.splice(i, 1); renderAll(); });
+        mBody.appendChild(tr);
+      });
+      const sBody = card.querySelector('.servos');
+      if (!prof.servos.length) sBody.innerHTML = `<tr><td colspan="9" class="empty">нет правил</td></tr>`;
+      const servoOpts = Array.from({ length: MAX_SERVOS }, (_, k) => [k, board().servo(k) ? `серва ${k} · ${board().servo(k)}` : `серва ${k}`]);
+      prof.servos.forEach((s, i) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td class="idx">${i + 1}</td>
+          <td><select data-f="servo">${selectHtml(servoOpts, s.servo)}</select></td>
+          <td><select data-f="input">${selectHtml(SERVO_INPUTS, s.input)}</select></td>
+          <td><input type="number" step="5" min="-100" max="100" value="${s.rate}" data-f="rate"></td>
+          <td><input type="number" step="10" min="0" max="255" value="${s.speed}" data-f="speed" title="0 = без ограничения скорости"></td>
+          <td><input type="number" step="5" min="0" max="100" value="${s.min}" data-f="min"></td>
+          <td><input type="number" step="5" min="0" max="100" value="${s.max}" data-f="max"></td>
+          <td><select data-f="box">${selectHtml([[0, '—'], [1, 'SERVO1'], [2, 'SERVO2'], [3, 'SERVO3']], s.box)}</select></td>
+          <td><button class="icon" data-del="${i}" title="Удалить">✕</button></td>`;
+        tr.querySelectorAll('[data-f]').forEach(el => el.addEventListener('change', () => { s[el.dataset.f] = Math.round(num(el.value)); update(); }));
+        tr.querySelector('[data-del]').addEventListener('click', () => { prof.servos.splice(i, 1); renderAll(); });
+        sBody.appendChild(tr);
+      });
+      card.querySelectorAll('[data-k]').forEach(el => el.addEventListener('change', () => {
+        if (el.dataset.k === 'motorStop') cfg.motorStop[pi] = el.value; else cfg[el.dataset.k] = el.value;
+        renderAll();
+      }));
+      card.querySelector('[data-act=addMotor]').addEventListener('click', () => {
+        if (prof.motors.length >= MAX_MOTORS) return;
+        prof.motors.push({ thr: 1, roll: 0, pitch: 0, yaw: 0 }); renderAll();
+      });
+      card.querySelector('[data-act=addServo]').addEventListener('click', () => {
+        if (prof.servos.length >= MAX_SERVO_RULES) return;
+        prof.servos.push({ servo: 0, input: 0, rate: 100, speed: 0, min: 0, max: 100, box: 0 }); renderAll();
+      });
+      host.appendChild(card);
+    });
+  }
+
+  function auxOpts() {
+    return $('auxEnable').checked ? { aux: { channel: +$('auxChannel').value, scheme: $('auxScheme').value } } : null;
+  }
+
+  function update() {
+    cfg.pidLinking = $('pidLinking').checked;
+    let warns = validate(cfg);
+    if ($('auxEnable').checked) {
+      if (!cfg.aux) {
+        warns.push(['warn', 'Режимы на FC ещё не прочитаны: строки aux появятся в командах после «Прочитать с FC».']);
+      } else {
+        const plan = planAux(cfg.aux, +$('auxChannel').value, $('auxScheme').value);
+        if (plan.error) warns = [['err', plan.error], ...warns.filter(w => w[1] !== 'Ошибок не найдено.')];
+      }
+    }
+    $('warnings').innerHTML = warns.map(([k, t]) => `<li class="${k}">${t}</li>`).join('');
+    $('cli').value = buildCommands(cfg, auxOpts()).join('\n') + '\nsave';
+    if (cfg.aux) {
+      const names = { [MODE_PROFILE2]: 'MIXER PROFILE 2', [MODE_TRANSITION]: 'MIXER TRANSITION' };
+      const cur = cfg.aux.filter(a => names[a.mode] && a.start !== a.end)
+        .map(a => `${names[a.mode]}: AUX${a.channel + 1} ${a.start}–${a.end}`);
+      $('auxCurrent').textContent = cur.length ? cur.join('; ') : 'не настроены';
+    }
+  }
+
+  function renderAll() { $('pidLinking').checked = cfg.pidLinking; renderProfiles(); update(); }
+
+  ['pidLinking', 'auxEnable', 'auxChannel', 'auxScheme'].forEach(id => $(id).addEventListener('change', update));
+  $('board').addEventListener('change', renderAll);
+  $('btnPreset').addEventListener('click', () => {
+    const p = $('preset').value;
+    if (!p) return;
+    const aux = cfg.aux;
+    cfg = PRESETS[p]();
+    cfg.aux = aux;
+    if (p !== 'empty') $('auxEnable').checked = true;
+    renderAll();
+  });
+  $('btnCopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('cli').value); $('btnCopy').textContent = 'Скопировано'; }
+    catch { $('cli').select(); document.execCommand('copy'); $('btnCopy').textContent = 'Скопировано'; }
+    setTimeout(() => { $('btnCopy').textContent = 'Скопировать'; }, 1500);
+  });
+
+  // ---------- serial / CLI ----------
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  async function readLoop() {
+    const dec = new TextDecoder();
+    try {
+      while (port && reader) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const s = dec.decode(value, { stream: true });
+        rxText += s; log(s);
+      }
+    } catch (e) {
+      log(`\n[порт закрыт: ${e.message}]\n`);
+    }
+  }
+
+  async function send(text) {
+    await writer.write(new TextEncoder().encode(text));
+  }
+
+  async function waitPrompt(timeoutMs) {
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+      if (/(^|\n)# $/.test(rxText)) {
+        // A comment line such as "# Betaflight ..." also starts with "# ".
+        // The prompt is the end of the output, so wait and check again.
+        const len = rxText.length;
+        await sleep(60);
+        if (rxText.length === len) return true;
+        continue;
+      }
+      await sleep(15);
+    }
+    return false;
+  }
+
+  async function cmd(line, timeoutMs = 3000) {
+    rxText = '';
+    await send(line + '\n');
+    if (!await waitPrompt(timeoutMs)) throw new Error(`нет ответа на «${line}»`);
+    const out = rxText;
+    if (/ERROR IN/i.test(out)) throw new Error(`FC отклонил «${line}»: ${out.split(/\r?\n/).find(l => /ERROR/.test(l))}`);
+    return out;
+  }
+
+  async function enterCli() {
+    if (inCli) return;
+    rxText = '';
+    await send('#');
+    if (!await waitPrompt(3000)) {
+      await send('\n');
+      if (!await waitPrompt(2000)) throw new Error('FC не вошёл в CLI. Это точно Betaflight и порт не занят Betaflight App?');
+    }
+    inCli = true;
+  }
+
+  async function connect() {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    reader = port.readable.getReader();
+    writer = port.writable.getWriter();
+    readLoop();
+    setStatus('подключено', 'on');
+    setButtons();
+    await readFromFc();
+  }
+
+  async function disconnect() {
+    try { reader && await reader.cancel(); } catch {}
+    try { reader && reader.releaseLock(); } catch {}
+    try { writer && writer.releaseLock(); } catch {}
+    try { port && await port.close(); } catch {}
+    port = reader = writer = null; inCli = false;
+    setStatus('не подключено');
+    setButtons();
+  }
+
+  async function withBusy(label, fn) {
+    busy = true; setButtons(); setStatus(label, 'busy');
+    try { await fn(); }
+    catch (e) { setStatus('ошибка', 'bad'); alert(e.message); }
+    finally { busy = false; setButtons(); }
+  }
+
+  async function readFromFc() {
+    await withBusy('чтение…', async () => {
+      await enterCli();
+      const ver = await cmd('version');
+      const vline = ver.split(/\r?\n/).find(l => /Betaflight/.test(l));
+      $('fwinfo').textContent = vline ? vline.replace(/^#\s*/, '') : '';
+      let profileOk = true;
+      try { await cmd('mixer_profile 1'); } catch { profileOk = false; }
+      if (!profileOk) throw new Error('В этой прошивке нет профилей микшера. Прошейте VTOL-сборку (ветка feature/mixer-profiles).');
+      const next = emptyConfig();
+      next.mixer = parseMixerName(await cmd('mixer')) || 'CUSTOMAIRPLANE';
+      next.profiles[0] = parseMixerSection((await cmd('mmix')) + '\n' + (await cmd('smix')));
+      await cmd('mixer_profile 2');
+      next.profiles[1] = parseMixerSection((await cmd('mmix')) + '\n' + (await cmd('smix')));
+      await cmd('mixer_profile 1');
+      const st = parseSettings(await cmd('get mixer_'));
+      next.profile2Platform = st.mixer_profile2_platform || 'MULTIROTOR';
+      next.pidLinking = st.mixer_pid_profile_linking === 'ON';
+      next.motorStop = [st.mixer_profile1_motor_stop || 'FEATURE', st.mixer_profile2_motor_stop || 'FEATURE'];
+      next.aux = parseAux(await cmd('aux'));
+      cfg = next;
+      renderAll();
+      setStatus('прочитано (CLI открыт)', 'on');
+    });
+  }
+
+  async function writeToFc() {
+    const warns = validate(cfg);
+    if (warns.some(w => w[0] === 'err') && !confirm('Есть ошибки в настройке. Всё равно записать?')) return;
+    if (!confirm('Записать микшер на FC и сохранить? FC перезагрузится.')) return;
+    await withBusy('запись…', async () => {
+      await enterCli();
+      for (const line of buildCommands(cfg, auxOpts())) await cmd(line);
+      rxText = '';
+      await send('save\n');
+      await sleep(1500);
+      setStatus('сохранено, FC перезагружается', 'on');
+      await disconnect();
+    });
+  }
+
+  $('btnConnect').addEventListener('click', async () => {
+    if (port) { await disconnect(); return; }
+    try { await connect(); } catch (e) { if (e.name !== 'NotFoundError') alert(e.message); await disconnect(); }
+  });
+  $('btnRead').addEventListener('click', readFromFc);
+  $('btnWrite').addEventListener('click', writeToFc);
+  $('btnExit').addEventListener('click', () => withBusy('выход…', async () => {
+    if (inCli) { await send('exit\n'); await sleep(800); }
+    await disconnect();
+  }));
+
+  if (!('serial' in navigator)) {
+    $('noSerial').hidden = false;
+    $('btnConnect').disabled = true;
+  }
+  renderAll();
+  setButtons();
+}
+</script>
+</body>
+</html>
