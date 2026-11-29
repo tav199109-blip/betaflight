@@ -38,6 +38,7 @@
 #include "fc/runtime_config.h"
 
 #include "mixer.h"
+#include "flight/mixer_profile.h"
 #include "flight/mixer_tricopter.h"
 #include "flight/pid.h"
 
@@ -287,6 +288,11 @@ FAST_DATA_ZERO_INIT mixerRuntime_t mixerRuntime;
 
 bool hasServos(void)
 {
+#if ENABLE_MIXER_PROFILE
+    if (mixerProfileIsEnabled() && mixerProfileHasServoRules()) {
+        return true;
+    }
+#endif
     return mixers[currentMixerMode].useServo;
 }
 
@@ -421,10 +427,48 @@ static void loadLaunchControlMixer(void)
 
 #ifndef USE_QUAD_MIXER_ONLY
 
+#if ENABLE_MIXER_PROFILE
+// Load the motor rules of the active mixer profile. The motor count is the
+// same for the two profiles, so that the motor outputs do not change.
+static void mixerConfigureProfileOutput(void)
+{
+    const uint8_t profile = mixerProfileActive();
+    const motorMixer_t *rules = mixerProfileMotorMixer(profile);
+    const uint8_t ruleCount = mixerProfileMotorRuleCount(profile);
+
+    mixerRuntime.motorCount = mixerProfileMotorCount();
+    mixerRuntime.hasSpecialMotors = false;
+
+    for (int i = 0; i < mixerRuntime.motorCount; i++) {
+        motorMixer_t rule = { .throttle = MIXER_THROTTLE_PLACEHOLDER };
+        if (i < ruleCount) {
+            rule = rules[i];
+        }
+
+        float transitionSpeed;
+        const mixerMotorKind_e kind = mixerProfileClassifyMotor(rule.throttle, &transitionSpeed);
+        mixerRuntime.motorKind[i] = kind;
+        mixerRuntime.motorTransitionSpeed[i] = transitionSpeed;
+
+        if (kind != MIXER_MOTOR_NORMAL) {
+            // These motors have a fixed output. Keep them out of the mix.
+            mixerRuntime.hasSpecialMotors = true;
+            rule = (motorMixer_t){ 0 };
+        }
+        mixerRuntime.currentMixer[i] = rule;
+    }
+}
+#endif // ENABLE_MIXER_PROFILE
+
 static void mixerConfigureOutput(void)
 {
     mixerRuntime.motorCount = 0;
 
+#if ENABLE_MIXER_PROFILE
+    if (mixerProfileIsEnabled()) {
+        mixerConfigureProfileOutput();
+    } else
+#endif
     if (currentMixerMode == MIXER_CUSTOM || currentMixerMode == MIXER_CUSTOM_TRI || currentMixerMode == MIXER_CUSTOM_AIRPLANE) {
         // load custom mixer into currentMixer
         for (int i = 0; i < MAX_SUPPORTED_MOTORS; i++) {
@@ -485,6 +529,10 @@ void mixerInit(mixerMode_e mixerMode)
 {
     currentMixerMode = mixerMode;
 
+#if ENABLE_MIXER_PROFILE
+    mixerProfileInit();
+#endif
+
     mixerRuntime.feature3dEnabled = featureIsEnabled(FEATURE_3D);
 
     initEscEndpoints();
@@ -501,6 +549,16 @@ void mixerInit(mixerMode_e mixerMode)
 
     mixerConfigureOutput();
 }
+
+#if ENABLE_MIXER_PROFILE
+// Change to the mixer of the active mixer profile. Call this only from a task
+// that does not interrupt the PID loop.
+void mixerApplyProfile(void)
+{
+    currentMixerMode = mixerProfileMixerMode(mixerProfileActive());
+    mixerConfigureOutput();
+}
+#endif
 
 void mixerResetDisarmedMotors(void)
 {

@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include "platform.h"
+
 #include "pg/pg.h"
 #include "drivers/io_types.h"
 #include "drivers/servo_impl.h"
@@ -40,6 +42,10 @@ enum {
     INPUT_RC_AUX4,
     INPUT_GIMBAL_PITCH,
     INPUT_GIMBAL_ROLL,
+#if ENABLE_MIXER_PROFILE
+    INPUT_MIXER_TRANSITION,     // +500 while the MIXER TRANSITION mode is active, else 0
+    INPUT_MAX,                  // always +500, a fixed servo offset
+#endif
     INPUT_SOURCE_COUNT
 };
 
@@ -139,8 +145,11 @@ extern int16_t servo[MAX_SUPPORTED_SERVOS];
 
 bool isMixerUsingServos(void);
 void writeServos(void);
-void servoMixerLoadMix(int index);
+void servoMixerLoadMix(int index, servoMixer_t *rules);
 void loadCustomServoMixer(void);
+#if ENABLE_MIXER_PROFILE
+void servosApplyProfile(void);
+#endif
 int servoDirection(int servoIndex, int fromChannel);
 void servosInit(void);
 void servosFilterInit(void);

@@ -63,6 +63,11 @@ typedef struct mixerRuntime_s {
     pt1Filter_t rpmLimiterAverageRpmFilter;
     pt1Filter_t rpmLimiterThrottleScaleOffsetFilter;
 #endif
+#if ENABLE_MIXER_PROFILE
+    bool hasSpecialMotors;          // the active mixer profile has stopped or transition motors
+    uint8_t motorKind[MAX_SUPPORTED_MOTORS];        // mixerMotorKind_e
+    float motorTransitionSpeed[MAX_SUPPORTED_MOTORS];
+#endif
     float ezLandingThreshold;
     float ezLandingLimit;
     float ezLandingSpeed;

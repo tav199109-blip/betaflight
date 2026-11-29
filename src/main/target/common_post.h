@@ -994,6 +994,19 @@ extern struct linker_symbol __fontdata_end;
 #define ENABLE_BOOT0_PIN_SELECT 1
 #endif
 
+// Mixer profiles: two motor and servo mixers that the pilot can change in
+// flight, for VTOL aircraft. Default-on for fixed-wing builds with servos.
+#if !defined(ENABLE_MIXER_PROFILE)
+#if defined(USE_WING) && defined(USE_SERVOS) && !defined(USE_QUAD_MIXER_ONLY)
+#define ENABLE_MIXER_PROFILE 1
+#else
+#define ENABLE_MIXER_PROFILE 0
+#endif
+#endif
+#if ENABLE_MIXER_PROFILE && !(defined(USE_SERVOS) && !defined(USE_QUAD_MIXER_ONLY))
+#error "ENABLE_MIXER_PROFILE requires USE_SERVOS and the custom mixers"
+#endif
+
 #if defined(USE_FLIGHT_PLAN) && !defined(ENABLE_FLIGHT_PLAN)
 #define ENABLE_FLIGHT_PLAN 1
 #elif !defined(ENABLE_FLIGHT_PLAN)

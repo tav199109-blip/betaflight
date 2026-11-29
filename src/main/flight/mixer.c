@@ -52,6 +52,7 @@
 #include "flight/launch_wing.h"
 #include "flight/imu.h"
 #include "flight/mixer_init.h"
+#include "flight/mixer_profile.h"
 #include "flight/mixer_tricopter.h"
 #include "flight/pid.h"
 #include "flight/rpm_filter.h"
@@ -464,6 +465,42 @@ float getMotorOutputRms(void)
 }
 #endif // USE_WING
 
+#if ENABLE_MIXER_PROFILE
+// Stopped motors and transition motors of the active mixer profile.
+// A transition motor spins at a fixed output while MIXER TRANSITION is active.
+static void applyMixerProfileMotors(void)
+{
+    const bool transitionActive = mixerProfileIsTransitionActive();
+
+    for (int i = 0; i < mixerRuntime.motorCount; i++) {
+        switch (mixerRuntime.motorKind[i]) {
+        case MIXER_MOTOR_STOPPED:
+            motor[i] = mixerRuntime.disarmMotorOutput;
+            break;
+        case MIXER_MOTOR_TRANSITION:
+            if (transitionActive) {
+                motor[i] = constrainf(motorOutputMin + motorOutputRange * mixerRuntime.motorTransitionSpeed[i], motorRangeMin, motorRangeMax);
+            } else {
+                motor[i] = mixerRuntime.disarmMotorOutput;
+            }
+            break;
+        default:
+            break;
+        }
+    }
+}
+#endif // ENABLE_MIXER_PROFILE
+
+static bool isMotorStopEnabled(void)
+{
+#if ENABLE_MIXER_PROFILE
+    if (mixerProfileIsEnabled()) {
+        return mixerProfileIsMotorStopEnabled();
+    }
+#endif
+    return featureIsEnabled(FEATURE_MOTOR_STOP);
+}
+
 static void applyMixToMotors(const float motorMix[MAX_SUPPORTED_MOTORS], motorMixer_t *activeMixer)
 {
     // Now add in the desired throttle, but keep in a range that doesn't clip adjusted
@@ -492,6 +529,12 @@ static void applyMixToMotors(const float motorMix[MAX_SUPPORTED_MOTORS], motorMi
         }
         motor[i] = motorOutput;
     }
+
+#if ENABLE_MIXER_PROFILE
+    if (mixerRuntime.hasSpecialMotors) {
+        applyMixerProfileMotors();
+    }
+#endif
 
     // Disarmed mode
     if (!ARMING_FLAG(ARMED)) {
@@ -866,7 +909,7 @@ FAST_CODE_NOINLINE_CRITICAL void mixTable(timeUs_t currentTimeUs)
     }
 
     if ((autopilotStopsMotor() && ARMING_FLAG(ARMED))
-        || (featureIsEnabled(FEATURE_MOTOR_STOP)
+        || (isMotorStopEnabled()
             && ARMING_FLAG(ARMED)
             && !mixerRuntime.feature3dEnabled
             && !airmodeEnabled

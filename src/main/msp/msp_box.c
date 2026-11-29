@@ -35,6 +35,7 @@
 
 #include "flight/autopilot.h"
 #include "flight/mixer.h"
+#include "flight/mixer_profile.h"
 #include "flight/pid.h"
 
 #include "sensors/sensors.h"
@@ -105,7 +106,9 @@ static const box_t boxes[CHECKBOX_ITEM_COUNT] = {
     { .boxId = BOXCHIRP, .boxName = "CHIRP", .permanentId = 55},
     { .boxId = BOXAUTOPILOT, .boxName = "AUTOPILOT", .permanentId = 56},
     { .boxId = BOXWPCAPTURE, .boxName = "WP CAPTURE", .permanentId = 57},
-    { .boxId = BOXLAUNCH, .boxName = "LAUNCH", .permanentId = 58}
+    { .boxId = BOXLAUNCH, .boxName = "LAUNCH", .permanentId = 58},
+    { .boxId = BOXMIXERPROFILE2, .boxName = "MIXER PROFILE 2", .permanentId = 59},
+    { .boxId = BOXMIXERTRANSITION, .boxName = "MIXER TRANSITION", .permanentId = 60}
 };
 
 // mask of enabled IDs, calculated on startup based on enabled features. boxId_e is used as bit index
@@ -284,6 +287,16 @@ void initActiveBoxIds(void)
         BME(BOXPASSTHRU);
     }
 
+#if ENABLE_MIXER_PROFILE
+    if (mixerProfileIsConfigured()) {
+        BME(BOXMIXERPROFILE2);
+        BME(BOXMIXERTRANSITION);
+        if (mixerProfileHasAirplane()) {
+            BME(BOXPASSTHRU);
+        }
+    }
+#endif
+
     BME(BOXBEEPERON);
     BME(BOXBEEPERMUTE);
 
@@ -325,7 +338,11 @@ void initActiveBoxIds(void)
 #endif
 
 #ifdef USE_SERVOS
-    if (mixerConfig()->mixerMode == MIXER_CUSTOM_AIRPLANE) {
+    if (mixerConfig()->mixerMode == MIXER_CUSTOM_AIRPLANE
+#if ENABLE_MIXER_PROFILE
+        || mixerProfileIsConfigured()
+#endif
+        ) {
         BME(BOXSERVO1);
         BME(BOXSERVO2);
         BME(BOXSERVO3);

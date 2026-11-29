@@ -111,6 +111,7 @@ bool cliMode = false;
 #include "flight/flight_plan_nav.h"
 #include "flight/imu.h"
 #include "flight/mixer.h"
+#include "flight/mixer_profile.h"
 #include "flight/pid.h"
 #include "flight/position.h"
 #include "flight/servos.h"
@@ -2022,6 +2023,51 @@ RAM_CODE static void cliAdjustmentRange(const char *cmdName, char *cmdline)
 }
 
 #ifndef USE_QUAD_MIXER_ONLY
+#if ENABLE_MIXER_PROFILE
+// The mixer profile that the mmix and smix commands change
+static uint8_t cliMixerProfileIndex = 0;
+#endif
+
+static const motorMixer_t *cliMotorMixerRules(void)
+{
+#if ENABLE_MIXER_PROFILE
+    return mixerProfileMotorMixer(cliMixerProfileIndex);
+#else
+    return customMotorMixer(0);
+#endif
+}
+
+static motorMixer_t *cliMotorMixerRulesMutable(void)
+{
+#if ENABLE_MIXER_PROFILE
+    return mixerProfileMotorMixerMutable(cliMixerProfileIndex);
+#else
+    return customMotorMixerMutable(0);
+#endif
+}
+#endif // USE_QUAD_MIXER_ONLY
+
+#ifdef USE_SERVOS
+static const servoMixer_t *cliServoMixerRules(void)
+{
+#if ENABLE_MIXER_PROFILE
+    return mixerProfileServoMixer(cliMixerProfileIndex);
+#else
+    return customServoMixers(0);
+#endif
+}
+
+static servoMixer_t *cliServoMixerRulesMutable(void)
+{
+#if ENABLE_MIXER_PROFILE
+    return mixerProfileServoMixerMutable(cliMixerProfileIndex);
+#else
+    return customServoMixersMutable(0);
+#endif
+}
+#endif // USE_SERVOS
+
+#ifndef USE_QUAD_MIXER_ONLY
 static void printMotorMix(dumpFlags_t dumpMask, const motorMixer_t *customMotorMixer, const motorMixer_t *defaultCustomMotorMixer, const char *headingStr)
 {
     const char *format = "mmix %d %s %s %s %s";
@@ -2073,11 +2119,11 @@ RAM_CODE static void cliMotorMix(const char *cmdName, char *cmdline)
     const char *ptr;
 
     if (isEmpty(cmdline)) {
-        printMotorMix(DUMP_MASTER, customMotorMixer(0), NULL, NULL);
+        printMotorMix(DUMP_MASTER, cliMotorMixerRules(), NULL, NULL);
     } else if (strncasecmp(cmdline, "reset", 5) == 0) {
         // erase custom mixer
         for (uint32_t i = 0; i < MAX_SUPPORTED_MOTORS; i++) {
-            customMotorMixerMutable(i)->throttle = 0.0f;
+            cliMotorMixerRulesMutable()[i].throttle = 0.0f;
         }
     } else if (strncasecmp(cmdline, "load", 4) == 0) {
         ptr = nextArg(cmdline);
@@ -2089,7 +2135,7 @@ RAM_CODE static void cliMotorMix(const char *cmdName, char *cmdline)
                     break;
                 }
                 if (strncasecmp(ptr, mixerNames[i], len) == 0) {
-                    mixerLoadMix(i, customMotorMixerMutable(0));
+                    mixerLoadMix(i, cliMotorMixerRulesMutable());
                     cliPrintLinef("Loaded %s", mixerNames[i]);
                     cliMotorMix(cmdName, "");
                     break;
@@ -2102,28 +2148,28 @@ RAM_CODE static void cliMotorMix(const char *cmdName, char *cmdline)
         if (i < MAX_SUPPORTED_MOTORS) {
             ptr = nextArg(ptr);
             if (ptr) {
-                customMotorMixerMutable(i)->throttle = fastA2F(ptr);
+                cliMotorMixerRulesMutable()[i].throttle = fastA2F(ptr);
                 check++;
             }
             ptr = nextArg(ptr);
             if (ptr) {
-                customMotorMixerMutable(i)->roll = fastA2F(ptr);
+                cliMotorMixerRulesMutable()[i].roll = fastA2F(ptr);
                 check++;
             }
             ptr = nextArg(ptr);
             if (ptr) {
-                customMotorMixerMutable(i)->pitch = fastA2F(ptr);
+                cliMotorMixerRulesMutable()[i].pitch = fastA2F(ptr);
                 check++;
             }
             ptr = nextArg(ptr);
             if (ptr) {
-                customMotorMixerMutable(i)->yaw = fastA2F(ptr);
+                cliMotorMixerRulesMutable()[i].yaw = fastA2F(ptr);
                 check++;
             }
             if (check != 4) {
                 cliShowInvalidArgumentCountError(cmdName);
             } else {
-                printMotorMix(DUMP_MASTER, customMotorMixer(0), NULL, NULL);
+                printMotorMix(DUMP_MASTER, cliMotorMixerRules(), NULL, NULL);
             }
         } else {
             cliShowArgumentRangeError(cmdName, "INDEX", 0, MAX_SUPPORTED_MOTORS - 1);
@@ -2557,12 +2603,19 @@ RAM_CODE static void cliServoMix(const char *cmdName, char *cmdline)
     int len = strlen(cmdline);
 
     if (len == 0) {
-        printServoMix(DUMP_MASTER, customServoMixers(0), NULL, NULL);
+        printServoMix(DUMP_MASTER, cliServoMixerRules(), NULL, NULL);
     } else if (strncasecmp(cmdline, "reset", 5) == 0) {
         // erase custom mixer
-        memset(customServoMixers_array(), 0, sizeof(*customServoMixers_array()));
-        for (uint32_t i = 0; i < MAX_SUPPORTED_SERVOS; i++) {
-            servoParamsMutable(i)->reversedSources = 0;
+        memset(cliServoMixerRulesMutable(), 0, sizeof(servoMixer_t) * MAX_SERVO_RULES);
+#if ENABLE_MIXER_PROFILE
+        // The servo directions are the same for the two mixer profiles.
+        // Only "smix reset" of mixer profile 1 resets them.
+        if (cliMixerProfileIndex == 0)
+#endif
+        {
+            for (uint32_t i = 0; i < MAX_SUPPORTED_SERVOS; i++) {
+                servoParamsMutable(i)->reversedSources = 0;
+            }
         }
     } else if (strncasecmp(cmdline, "load", 4) == 0) {
         const char *ptr = nextArg(cmdline);
@@ -2574,7 +2627,7 @@ RAM_CODE static void cliServoMix(const char *cmdName, char *cmdline)
                     break;
                 }
                 if (strncasecmp(ptr, mixerNames[i], len) == 0) {
-                    servoMixerLoadMix(i);
+                    servoMixerLoadMix(i, cliServoMixerRulesMutable());
                     cliPrintLinef("Loaded %s", mixerNames[i]);
                     cliServoMix(cmdName, "");
                     break;
@@ -2650,13 +2703,13 @@ RAM_CODE static void cliServoMix(const char *cmdName, char *cmdline)
             args[MIN] >= 0 && args[MIN] <= SERVO_MIX_RANGE_MAX &&
             args[MAX] >= 0 && args[MAX] <= SERVO_MIX_RANGE_MAX && args[MIN] < args[MAX] &&
             args[BOX] >= 0 && args[BOX] <= MAX_SERVO_BOXES) {
-            customServoMixersMutable(i)->targetChannel = args[TARGET];
-            customServoMixersMutable(i)->inputSource = args[INPUT];
-            customServoMixersMutable(i)->rate = args[RATE];
-            customServoMixersMutable(i)->speed = args[SPEED];
-            customServoMixersMutable(i)->min = args[MIN];
-            customServoMixersMutable(i)->max = args[MAX];
-            customServoMixersMutable(i)->box = args[BOX];
+            cliServoMixerRulesMutable()[i].targetChannel = args[TARGET];
+            cliServoMixerRulesMutable()[i].inputSource = args[INPUT];
+            cliServoMixerRulesMutable()[i].rate = args[RATE];
+            cliServoMixerRulesMutable()[i].speed = args[SPEED];
+            cliServoMixerRulesMutable()[i].min = args[MIN];
+            cliServoMixerRulesMutable()[i].max = args[MAX];
+            cliServoMixerRulesMutable()[i].box = args[BOX];
             cliServoMix(cmdName, "");
         } else {
             cliShowArgumentRangeError(cmdName, NULL, 0, 0);
@@ -2664,6 +2717,41 @@ RAM_CODE static void cliServoMix(const char *cmdName, char *cmdline)
     }
 }
 #endif
+
+#if ENABLE_MIXER_PROFILE
+static void printMixerProfile2(dumpFlags_t dumpMask)
+{
+    const bool hasRules = customMotorMixer2_CopyArray[0].throttle != 0.0f || customServoMixers2_CopyArray[0].rate != 0;
+    if ((dumpMask & DO_DIFF) && !hasRules) {
+        return;
+    }
+
+    cliPrintHashLine("mixer profile 2");
+    cliPrintLine("mixer_profile 2");
+    cliPrintLine("mmix reset");
+    printMotorMix(dumpMask, customMotorMixer2_CopyArray, customMotorMixer2(0), NULL);
+    cliPrintLine("smix reset");
+    printServoMix(dumpMask, customServoMixers2_CopyArray, customServoMixers2(0), NULL);
+    cliPrintLine("mixer_profile 1");
+}
+
+RAM_CODE static void cliMixerProfile(const char *cmdName, char *cmdline)
+{
+    if (!isEmpty(cmdline)) {
+        const int index = atoi(cmdline);
+        if (index < 1 || index > MIXER_PROFILE_COUNT) {
+            cliShowArgumentRangeError(cmdName, "INDEX", 1, MIXER_PROFILE_COUNT);
+            return;
+        }
+        cliMixerProfileIndex = index - 1;
+    }
+
+    cliPrintLinef("mixer_profile %d", cliMixerProfileIndex + 1);
+    if (!mixerProfileIsConfigured()) {
+        cliPrintLine("# mixer profiles are not active: set 'mixer CUSTOM' or 'mixer CUSTOMAIRPLANE' and add mmix rules to mixer profile 2");
+    }
+}
+#endif // ENABLE_MIXER_PROFILE
 
 #if ENABLE_FLIGHT_PLAN
 
@@ -8561,6 +8649,9 @@ static void printConfig(const char *cmdName, char *cmdline, bool doDiff)
             }
             printServoMix(dumpMask, customServoMixers_CopyArray, customServoMixers(0), servoMixHeadingStr);
 #endif
+#if ENABLE_MIXER_PROFILE
+            printMixerProfile2(dumpMask);
+#endif
 #endif
 
 #if defined(USE_BEEPER)
@@ -8845,6 +8936,9 @@ const clicmd_t cmdTable[] = {
     CLI_COMMAND_DEF("mcu_id", "id of the microcontroller", NULL, cliMcuId),
 #ifndef USE_QUAD_MIXER_ONLY
     CLI_COMMAND_DEF("mixer", "configure mixer", "list\r\n\t<name>", cliMixer),
+#endif
+#if ENABLE_MIXER_PROFILE
+    CLI_COMMAND_DEF("mixer_profile", "select the mixer profile for mmix and smix", "[<1|2>]", cliMixerProfile),
 #endif
     CLI_COMMAND_DEF("mmix", "custom motor mixer", NULL, cliMotorMix),
 #ifdef USE_LED_STRIP_STATUS_MODE

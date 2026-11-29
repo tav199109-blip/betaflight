@@ -131,6 +131,9 @@ bool areMotorsSaturated(void);
 void mixerLoadMix(int index, motorMixer_t *customMixers);
 void initEscEndpoints(void);
 void mixerInit(mixerMode_e mixerMode);
+#if ENABLE_MIXER_PROFILE
+void mixerApplyProfile(void);
+#endif
 void mixerInitProfile(void);
 void mixerResetRpmLimiter(void);
 void mixerResetDisarmedMotors(void);

@@ -45,6 +45,7 @@
 
 #include "flight/imu.h"
 #include "flight/mixer.h"
+#include "flight/mixer_profile.h"
 #include "flight/pid.h"
 #include "flight/servos.h"
 
@@ -116,7 +117,12 @@ int16_t servo[MAX_SUPPORTED_SERVOS];
 
 static uint8_t servoRuleCount = 0;
 static servoMixer_t currentServoMixer[MAX_SERVO_RULES];
+static int16_t currentServoRuleOutput[MAX_SERVO_RULES];
 static int useServo;
+#if ENABLE_MIXER_PROFILE
+// Sum of the rule outputs for each servo, before the servo rate and middle
+static int16_t servoMixOutput[MAX_SUPPORTED_SERVOS];
+#endif
 
 #define COUNT_SERVO_RULES(rules) (sizeof(rules) / sizeof(servoMixer_t))
 // mixer rule format servo, input, rate, speed, min, max, box
@@ -239,7 +245,7 @@ int servoDirection(int servoIndex, int inputSource)
     }
 }
 
-void loadCustomServoMixer(void)
+static void loadServoRules(const servoMixer_t *rules)
 {
     // reset settings
     servoRuleCount = 0;
@@ -248,16 +254,34 @@ void loadCustomServoMixer(void)
     // load custom mixer into currentServoMixer
     for (int i = 0; i < MAX_SERVO_RULES; i++) {
         // check if done
-        if (customServoMixers(i)->rate == 0) {
+        if (rules[i].rate == 0) {
             break;
         }
-        currentServoMixer[i] = *customServoMixers(i);
+        currentServoMixer[i] = rules[i];
         servoRuleCount++;
     }
 }
 
+void loadCustomServoMixer(void)
+{
+#if ENABLE_MIXER_PROFILE
+    if (mixerProfileIsEnabled()) {
+        loadServoRules(mixerProfileServoMixer(mixerProfileActive()));
+        return;
+    }
+#endif
+    loadServoRules(customServoMixers(0));
+}
+
 static void servoConfigureOutput(void)
 {
+#if ENABLE_MIXER_PROFILE
+    if (mixerProfileIsEnabled()) {
+        loadCustomServoMixer();
+        return;
+    }
+#endif
+
     if (useServo) {
         servoRuleCount = servoMixers[getMixerMode()].servoRuleCount;
         if (servoMixers[getMixerMode()].rule) {
@@ -303,6 +327,12 @@ void servosInit(void)
         useServo = 1;
     }
 
+#if ENABLE_MIXER_PROFILE
+    if (mixerProfileIsEnabled() && mixerProfileHasServoRules()) {
+        useServo = 1;
+    }
+#endif
+
     // give all servos a default command
     for (uint8_t i = 0; i < MAX_SUPPORTED_SERVOS; i++) {
         servo[i] = DEFAULT_SERVO_MIDDLE;
@@ -315,16 +345,16 @@ void servosInit(void)
     servoConfigureOutput();
 }
 
-void servoMixerLoadMix(int index)
+void servoMixerLoadMix(int index, servoMixer_t *rules)
 {
     // we're 1-based
     index++;
     // clear existing
     for (int i = 0; i < MAX_SERVO_RULES; i++) {
-        customServoMixersMutable(i)->targetChannel = customServoMixersMutable(i)->inputSource = customServoMixersMutable(i)->rate = customServoMixersMutable(i)->box = 0;
+        rules[i].targetChannel = rules[i].inputSource = rules[i].rate = rules[i].box = 0;
     }
     for (int i = 0; i < servoMixers[index].servoRuleCount; i++) {
-        *customServoMixersMutable(i) = servoMixers[index].rule[i];
+        rules[i] = servoMixers[index].rule[i];
     }
 }
 
@@ -365,6 +395,17 @@ void writeServos(void)
     filterServos();
 
     uint8_t servoIndex = 0;
+#if ENABLE_MIXER_PROFILE
+    if (mixerProfileIsEnabled()) {
+        // Servo N is servo output N in the two mixer profiles, so that a
+        // profile change does not move a servo to a different output.
+        // This also includes the gimbal servos 0 and 1 of SERVO_TILT.
+        const uint8_t servoOutputCount = mixerProfileServoOutputCount();
+        for (int i = 0; i < servoOutputCount; i++) {
+            writeServoWithTracking(servoIndex++, i);
+        }
+    } else {
+#endif
     switch (getMixerMode()) {
     case MIXER_TRI:
     case MIXER_CUSTOM_TRI:
@@ -421,6 +462,9 @@ void writeServos(void)
         updateGimbalServos(servoIndex);
         servoIndex += 2;
     }
+#if ENABLE_MIXER_PROFILE
+    }
+#endif
 
     // Scan servos and write those marked forwarded and not written yet
     for (int i = 0; i < MAX_SUPPORTED_SERVOS; i++) {
@@ -447,9 +491,11 @@ static int16_t servoRcInput(rc_alias_e channel)
 void servoMixer(void)
 {
     int16_t input[INPUT_SOURCE_COUNT]; // Range [-500:+500]
-    static int16_t currentOutput[MAX_SERVO_RULES];
+    int16_t *currentOutput = currentServoRuleOutput;
 
-    if (FLIGHT_MODE(PASSTHRU_MODE)) {
+    // Passthru is for fixed wing only. In a multirotor mixer profile of a VTOL
+    // the servos must stay stabilised.
+    if (FLIGHT_MODE(PASSTHRU_MODE) && isFixedWing()) {
         // Direct passthru from RX
         input[INPUT_STABILIZED_ROLL] = lrintf(rcCommand[ROLL] * SERVO_MIXER_INPUT_RANGE);
         input[INPUT_STABILIZED_PITCH] = lrintf(rcCommand[PITCH] * SERVO_MIXER_INPUT_RANGE);
@@ -482,6 +528,11 @@ void servoMixer(void)
     input[INPUT_RC_AUX3]     = servoRcInput(AUX3);
     input[INPUT_RC_AUX4]     = servoRcInput(AUX4);
 
+#if ENABLE_MIXER_PROFILE
+    input[INPUT_MIXER_TRANSITION] = mixerProfileIsTransitionActive() ? SERVO_MIXER_INPUT_RANGE : 0;
+    input[INPUT_MAX] = SERVO_MIXER_INPUT_RANGE;
+#endif
+
     for (int i = 0; i < MAX_SUPPORTED_SERVOS; i++) {
         servo[i] = 0;
     }
@@ -512,10 +563,43 @@ void servoMixer(void)
     }
 
     for (int i = 0; i < MAX_SUPPORTED_SERVOS; i++) {
+#if ENABLE_MIXER_PROFILE
+        servoMixOutput[i] = servo[i];
+#endif
         servo[i] = ((int32_t)servoParams(i)->rate * servo[i]) / 100L;
         servo[i] += determineServoMiddleOrForwardFromChannel(i);
     }
 }
+
+#if ENABLE_MIXER_PROFILE
+// Load the servo rules of the active mixer profile.
+// A rule with a speed limit moves the servo slowly to its new position. For
+// each servo, the first rule with a speed limit starts at the current output of
+// the servo. Thus a tilt servo does not jump when the profile changes.
+void servosApplyProfile(void)
+{
+    bool servoHasStart[MAX_SUPPORTED_SERVOS] = { false };
+
+    loadCustomServoMixer();
+
+    for (int i = 0; i < MAX_SERVO_RULES; i++) {
+        currentServoRuleOutput[i] = 0;
+    }
+
+    for (int i = 0; i < servoRuleCount; i++) {
+        const servoMixer_t *rule = &currentServoMixer[i];
+        const uint8_t target = rule->targetChannel;
+        if (rule->speed == 0 || rule->rate == 0 || target >= MAX_SUPPORTED_SERVOS || servoHasStart[target]) {
+            continue;
+        }
+        servoHasStart[target] = true;
+
+        const int32_t divisor = rule->rate * servoDirection(target, rule->inputSource);
+        const int32_t start = (int32_t)servoMixOutput[target] * 100 / divisor;
+        currentServoRuleOutput[i] = constrain(start, -SERVO_MIXER_INPUT_RANGE, SERVO_MIXER_INPUT_RANGE);
+    }
+}
+#endif // ENABLE_MIXER_PROFILE
 
 static void servoTable(void)
 {

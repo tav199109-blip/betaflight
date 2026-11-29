@@ -918,6 +918,18 @@ launch_wing_unittest_DEFINES := \
 		USE_ACC= \
 		ENABLE_RESCUE_PLAN=1
 
+mixer_profile_unittest_SRC := \
+		$(USER_DIR)/flight/mixer_profile.c \
+		$(USER_DIR)/pg/pg.c \
+		$(USER_DIR)/common/crc.c \
+		$(USER_DIR)/common/streambuf.c \
+		$(USER_DIR)/common/maths.c
+
+mixer_profile_unittest_DEFINES := \
+		USE_WING= \
+		USE_SERVOS= \
+		ENABLE_MIXER_PROFILE=1
+
 position_estimator_unittest_SRC := \
 		$(USER_DIR)/flight/position_estimator.c \
 		$(USER_DIR)/flight/position_filter.c \

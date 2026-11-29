@@ -61,6 +61,7 @@
 #include "flight/gps_rescue.h"
 #include "flight/imu.h"
 #include "flight/mixer.h"
+#include "flight/mixer_profile.h"
 #include "flight/pid.h"
 #include "flight/position.h"
 #include "flight/rpm_filter.h"
@@ -550,6 +551,18 @@ const char * const lookupTableSimplifiedTuningPidsMode[] = {
     "OFF", "RP", "RPY",
 };
 
+#if ENABLE_MIXER_PROFILE
+static const char * const lookupTableMixerPlatform[] = {
+    "MULTIROTOR", "AIRPLANE",
+};
+STATIC_ASSERT(ARRAYLEN(lookupTableMixerPlatform) == MIXER_PLATFORM_COUNT, lookupTableMixerPlatform_length_mismatch);
+
+static const char * const lookupTableMixerProfileMotorStop[] = {
+    "FEATURE", "OFF", "ON",
+};
+STATIC_ASSERT(ARRAYLEN(lookupTableMixerProfileMotorStop) == MIXER_PROFILE_MOTOR_STOP_COUNT, lookupTableMixerProfileMotorStop_length_mismatch);
+#endif
+
 const char* const lookupTableMixerType[] = {
     "LEGACY", "LINEAR", "DYNAMIC", "EZLANDING",
 };
@@ -773,6 +786,10 @@ const lookupTableEntry_t lookupTables[] = {
     LOOKUP_TABLE_ENTRY(lookupTableBaudRate),
 #ifdef USE_TELEMETRY
     LOOKUP_TABLE_ENTRY(lookupTableTelemetryProtocol),
+#endif
+#if ENABLE_MIXER_PROFILE
+    LOOKUP_TABLE_ENTRY(lookupTableMixerPlatform),
+    LOOKUP_TABLE_ENTRY(lookupTableMixerProfileMotorStop),
 #endif
 };
 
@@ -1139,6 +1156,14 @@ const clivalue_t valueTable[] = {
     { "servo_lowpass_hz",           VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 400}, PG_SERVO_CONFIG, offsetof(servoConfig_t, servo_lowpass_freq) },
     { "tri_unarmed_servo",          VAR_INT8   | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_SERVO_CONFIG, offsetof(servoConfig_t, tri_unarmed_servo) },
     { "channel_forwarding_start",   VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { AUX1, MAX_SUPPORTED_RC_CHANNEL_COUNT }, PG_SERVO_CONFIG, offsetof(servoConfig_t, channelForwardingStartChannel) },
+#endif
+
+// PG_MIXER_PROFILE_CONFIG
+#if ENABLE_MIXER_PROFILE
+    { PARAM_NAME_MIXER_PROFILE2_PLATFORM,    VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_MIXER_PLATFORM }, PG_MIXER_PROFILE_CONFIG, offsetof(mixerProfileConfig_t, profile2Platform) },
+    { PARAM_NAME_MIXER_PID_PROFILE_LINKING,  VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_MIXER_PROFILE_CONFIG, offsetof(mixerProfileConfig_t, pidProfileLinking) },
+    { PARAM_NAME_MIXER_PROFILE1_MOTOR_STOP,  VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_MIXER_PROFILE_MOTOR_STOP }, PG_MIXER_PROFILE_CONFIG, offsetof(mixerProfileConfig_t, motorStop[0]) },
+    { PARAM_NAME_MIXER_PROFILE2_MOTOR_STOP,  VAR_UINT8 | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_MIXER_PROFILE_MOTOR_STOP }, PG_MIXER_PROFILE_CONFIG, offsetof(mixerProfileConfig_t, motorStop[1]) },
 #endif
 
 // PG_CONTROLRATE_PROFILES

@@ -183,6 +183,7 @@ COMMON_SRC = \
             flight/launch_wing.c \
             flight/mixer.c \
             flight/mixer_init.c \
+            flight/mixer_profile.c \
             flight/mixer_tricopter.c \
             flight/nav_trail.c \
             flight/pid.c \
@@ -520,6 +521,7 @@ SIZE_OPTIMISED_SRC += \
             sensors/acceleration_init.c \
             flight/pid_init.c \
             flight/mixer_init.c \
+            flight/mixer_profile.c \
             cli/cli.c \
             cli/settings.c \
             drivers/light_ws2811strip.c \

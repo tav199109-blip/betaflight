@@ -81,6 +81,7 @@
 
 #include "flight/imu.h"
 #include "flight/mixer.h"
+#include "flight/mixer_profile.h"
 #include "flight/pid.h"
 #include "flight/position.h"
 #include "flight/rpm_filter.h"
@@ -1090,6 +1091,11 @@ void processRxModes(timeUs_t currentTimeUs)
     }
 
     updateActivatedModes();
+
+#if ENABLE_MIXER_PROFILE
+    // Before the flight modes below, because they use isFixedWing()
+    mixerProfileUpdate();
+#endif
 
 #ifdef USE_DSHOT
     if (crashFlipModeActive) {

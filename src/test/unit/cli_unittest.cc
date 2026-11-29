@@ -398,7 +398,7 @@ serialPort_t *openSerialPort(serialPortIdentifier_e, serialPortFunction_e, seria
 void serialPassthrough(serialPort_t *, serialPort_t *, serialConsumer *, serialConsumer *) {}
 uint32_t millis(void) { return 0; }
 uint8_t getBatteryCellCount(void) { return 1; }
-void servoMixerLoadMix(int) {}
+void servoMixerLoadMix(int, servoMixer_t *) {}
 const char * getBatteryStateString(void){ return "_getBatteryStateString_"; }
 uint32_t getCycleCounter(void) { return 0; }
 uint32_t clockMicrosToCycles(uint32_t micros) { return micros; }

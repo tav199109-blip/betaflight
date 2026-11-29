@@ -1,0 +1,52 @@
+# Builds the mixer profile (VTOL) firmware for the boards in the matrix
+# and runs the mixer profile unit test. The hex files are build artifacts.
+
+name: VTOL build
+
+on:
+  push:
+    branches:
+      - 'feature/**'
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Unit test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Run mixer profile unit test
+        run: make EXTRA_FLAGS=-Werror test_mixer_profile_unittest
+
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [ SPEEDYBEEF405WING ]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Init config submodule
+        run: git submodule update --init -- src/config
+
+      - name: Install tools
+        run: make SDK=arm platform-tools-install
+
+      - name: Hydrate configuration
+        run: make configs
+
+      - name: Build target
+        run: make EXTRA_FLAGS=-Werror ${{ matrix.target }}_rev
+
+      - name: Publish build artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.target }}
+          path: |
+            obj/*.hex
+          retention-days: 60

@@ -169,6 +169,9 @@
 #define PG_PITOT_CONFIG             569
 #define PG_LAUNCH_WING_CONFIG       570
 #define PG_AUTOPILOT_WING           571
+#define PG_MIXER_PROFILE_CONFIG     572
+#define PG_MOTOR_MIXER_2            573
+#define PG_SERVO_MIXER_2            574
 
 // TODO TBC
 #define PG_DISPLAY_PORT_FBOSD_CONFIG 566
