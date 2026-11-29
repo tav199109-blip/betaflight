@@ -476,7 +476,7 @@ if (typeof document !== 'undefined') {
           <td><select data-f="servo">${selectHtml(servoOpts, s.servo)}</select></td>
           <td><select data-f="input">${selectHtml(SERVO_INPUTS, s.input)}</select></td>
           <td><input type="number" step="5" min="-100" max="100" value="${s.rate}" data-f="rate"></td>
-          <td><input type="number" step="10" min="0" max="255" value="${s.speed}" data-f="speed" title="0 = без ограничения скорости"></td>
+          <td><input type="number" step="10" min="0" max="255" value="${s.speed}" data-f="speed" title="0 = без ограничения. Как в INAV: 1 = 10 мкс/с, 100 = полный ход сервы за 1 с"></td>
           <td><input type="number" step="5" min="0" max="100" value="${s.min}" data-f="min"></td>
           <td><input type="number" step="5" min="0" max="100" value="${s.max}" data-f="max"></td>
           <td><select data-f="box">${selectHtml([[0, '—'], [1, 'SERVO1'], [2, 'SERVO2'], [3, 'SERVO3']], s.box)}</select></td>

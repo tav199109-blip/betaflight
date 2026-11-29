@@ -117,7 +117,13 @@ int16_t servo[MAX_SUPPORTED_SERVOS];
 
 static uint8_t servoRuleCount = 0;
 static servoMixer_t currentServoMixer[MAX_SERVO_RULES];
-static int16_t currentServoRuleOutput[MAX_SERVO_RULES];
+#if ENABLE_MIXER_PROFILE
+// The rule outputs have fractions, because the speed limit is a rate in time
+typedef float servoRuleOutput_t;
+#else
+typedef int16_t servoRuleOutput_t;
+#endif
+static servoRuleOutput_t currentServoRuleOutput[MAX_SERVO_RULES];
 static int useServo;
 #if ENABLE_MIXER_PROFILE
 // Sum of the rule outputs for each servo, before the servo rate and middle
@@ -491,7 +497,7 @@ static int16_t servoRcInput(rc_alias_e channel)
 void servoMixer(void)
 {
     int16_t input[INPUT_SOURCE_COUNT]; // Range [-500:+500]
-    int16_t *currentOutput = currentServoRuleOutput;
+    servoRuleOutput_t *currentOutput = currentServoRuleOutput;
 
     // Passthru is for fixed wing only. In a multirotor mixer profile of a VTOL
     // the servos must stay stabilised.
@@ -550,13 +556,21 @@ void servoMixer(void)
             if (currentServoMixer[i].speed == 0)
                 currentOutput[i] = input[from];
             else {
+#if ENABLE_MIXER_PROFILE
+                // The same unit as INAV: one speed unit is 10 us/s. At speed 100
+                // the rule moves through the full servo range (1000 us) in 1 s.
+                // The servo mixer runs one time in each PID loop.
+                const float maxStep = currentServoMixer[i].speed * 10.0f * targetPidLooptime * 1e-6f;
+                currentOutput[i] += constrainf(input[from] - currentOutput[i], -maxStep, maxStep);
+#else
                 if (currentOutput[i] < input[from])
                     currentOutput[i] = constrain(currentOutput[i] + currentServoMixer[i].speed, currentOutput[i], input[from]);
                 else if (currentOutput[i] > input[from])
                     currentOutput[i] = constrain(currentOutput[i] - currentServoMixer[i].speed, input[from], currentOutput[i]);
+#endif
             }
 
-            servo[target] += servoDirection(target, from) * constrain(((int32_t)currentOutput[i] * currentServoMixer[i].rate) / 100, min, max);
+            servo[target] += servoDirection(target, from) * constrain(((int32_t)lrintf(currentOutput[i]) * currentServoMixer[i].rate) / 100, min, max);
         } else {
             currentOutput[i] = 0;
         }

@@ -1,0 +1,81 @@
+# Betaflight VTOL (feature/mixer-profiles) - tilt tricopter
+# Ported from INAV/SPEEDYBEEF405WING 9.1.0 "mixer_profile 1" (TRICOPTER)
+# Flash with "Full chip erase" first. Test WITHOUT propellers.
+#
+# Pads: S1 = motor 0 (right front), S2 = motor 1 (rear), S3 = motor 2 (left front)
+#       S5 = servo 0 elevator, S6 = servo 1 and S7 = servo 2 ailerons,
+#       S8 = servo 3 and S9 = servo 4 tilt servos
+# INAV servo N = Betaflight servo N-1 here (INAV puts its lowest servo on S5)
+
+# --- outputs and motors
+set motor_pwm_protocol = DSHOT300
+set dshot_bidir = ON
+set dshot_bitbang = OFF
+set motor_poles = 14
+
+# --- servo end points (INAV "servo 1..5")
+servo 0 1000 2000 1500 100 -1
+servo 1 1000 2000 1500 -100 -1
+servo 2 1000 2000 1500 -100 -1
+servo 3 1000 2050 1500 -100 -1
+servo 4 1050 2050 1550 100 -1
+set servo_lowpass_hz = 20
+
+# --- mixer profile 1: multirotor (INAV mixer_profile 1, platform TRICOPTER)
+mixer CUSTOM
+mixer_profile 1
+mmix reset
+mmix 0  1.000 -1.000 -0.667  0.000
+mmix 1  1.000  0.000  1.333  0.000
+mmix 2  1.000  1.000 -0.667  0.000
+smix reset
+# elevator, ailerons, tilt servos: yaw and the tilt lever on AUX3 (input 10)
+smix 0 0 1 100 0 0 100 0
+smix 1 1 0 100 0 0 100 0
+smix 2 2 0 100 0 0 100 0
+smix 3 3 2 35 0 0 100 0
+smix 4 4 2 -35 0 0 100 0
+smix 5 3 10 75 60 0 100 0
+smix 6 4 10 75 60 0 100 0
+
+# --- mixer profile 2: airplane (new)
+# Front motors push, the rear motor stops, the tilt servos go to the
+# position that AUX3 low gave in INAV (rate -75), at the same speed.
+# CHECK THE TILT DIRECTION ON THE BENCH: if the motors tilt the wrong way, use +75.
+set mixer_profile2_platform = AIRPLANE
+mixer_profile 2
+mmix reset
+mmix 0  1.000  0.000  0.000  0.000
+mmix 1 -1.000  0.000  0.000  0.000
+mmix 2  1.000  0.000  0.000  0.000
+smix reset
+smix 0 0 1 100 0 0 100 0
+smix 1 1 0 100 0 0 100 0
+smix 2 2 0 100 0 0 100 0
+smix 3 3 15 -75 60 0 100 0
+smix 4 4 15 -75 60 0 100 0
+mixer_profile 1
+
+set mixer_pid_profile_linking = ON
+set mixer_profile1_motor_stop = OFF
+set mixer_profile2_motor_stop = FEATURE
+
+# --- modes, the same channels as in INAV
+# ARM on AUX1, HORIZON on AUX4, MIXER PROFILE 2 on AUX3 low, MIXER TRANSITION on AUX3 >= 1225
+aux 0 0 0 1700 2100 0 0
+aux 1 2 3 1700 2100 0 0
+aux 2 59 2 900 1300 0 0
+aux 3 60 2 1225 2100 0 0
+
+# --- receiver and ports, as in INAV: CRSF on UART1, DJI OSD on UART5
+map AETR1234
+set serialrx_provider = CRSF
+serial 0 64 115200 57600 0 115200
+serial 4 131073 115200 57600 0 115200
+set osd_displayport_device = MSP
+set vcd_video_system = HD
+set min_check = 1100
+set small_angle = 25
+set failsafe_procedure = DROP
+
+save
