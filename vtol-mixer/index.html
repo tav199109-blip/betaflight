@@ -400,7 +400,7 @@ if (typeof document !== 'undefined') {
   // Pad names on the board for motor and servo outputs
   const BOARDS = {
     sbf405wing: {
-      motor: i => i < 2 ? `пад S${i + 1}` : i === 2 ? 'пад LED (DShot) или S11' : 'resource MOTOR',
+      motor: i => i < 2 ? `пад S${i + 1}` : i === 2 ? 'пад LED (resource MOTOR 3 A08)' : 'resource MOTOR',
       servo: k => `пад S${k + 3}`,
     },
     generic: { motor: () => '', servo: () => '' },

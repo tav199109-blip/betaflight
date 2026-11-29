@@ -152,20 +152,20 @@ save
 
 Betaflight поддерживает максимум 8 серв, поэтому S11 не может быть девятой сервой.
 
-**Третий мотор.** Мотор и серва не могут работать на одном таймере: у моторов протокол DShot или
-высокая частота, а у серв 50 Гц. Варианты:
+**Третий мотор и телеметрия оборотов (bidirectional DShot).** Для DShot с телеметрией оборотов
+у пина мотора должен быть DMA, и мотор не может стоять на одном таймере с сервами.
+На этой плате так подходит только пад LED (PA8, TIM1). S10 и S11 без DMA, DShot на них не работает.
+`dshot_bitbang` должен остаться OFF: bitbang занимает TIM1 и TIM8, а на TIM8 стоят сервы S5–S7.
 
-- **DShot**: пад LED (PA8, TIM1, есть DMA). Ленту отключите от него.
-  ```
-  resource LED_STRIP 1 NONE
-  resource MOTOR 3 A08
-  save
-  ```
-- **PWM / OneShot / MultiShot** (без DShot): пад S11 (PB15, TIM12, у него нет DMA).
-  ```
-  resource MOTOR 3 B15
-  save
-  ```
+```
+resource LED_STRIP 1 NONE
+resource MOTOR 3 A08
+set motor_pwm_protocol = DSHOT300
+set dshot_bidir = ON
+set dshot_bitbang = OFF
+set motor_poles = 14        # число магнитов в колоколе мотора
+save
+```
 
 После этого проверьте `resource`, `timer` и `dma show`.
 
