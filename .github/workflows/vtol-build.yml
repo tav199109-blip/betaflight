@@ -40,6 +40,15 @@ jobs:
       - name: Hydrate configuration
         run: make configs
 
+      - name: Apply the board configurations of this fork
+        run: |
+          for dir in boards/*/; do
+            board=$(basename "$dir")
+            target=$(ls -d src/config/configs/*/"$board")
+            cp "$dir/config.h" "$target/config.h"
+            echo "using boards/$board/config.h"
+          done
+
       - name: Build target
         run: make EXTRA_FLAGS=-Werror ${{ matrix.target }}_rev
 
