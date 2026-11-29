@@ -130,44 +130,43 @@ set mixer_profile2_motor_stop = OFF
 save
 ```
 
-## SpeedyBee F405 WING
+## SpeedyBee F405 WING (и клоны, например «F405-Air»)
 
-На плате 11 выходов S1–S11. Стандартная конфигурация Betaflight использует только 9 из них.
-В этом форке сборка берёт конфиг `boards/SPEEDYBEEF405WING/config.h`, где добавлены S10 и S11.
+На плате 11 выходов S1–S11. Стандартный конфиг Betaflight даёт 2 мотора и 7 серв на S1–S9.
+Эта сборка берёт свой конфиг `boards/SPEEDYBEEF405WING/config.h` с раскладкой под VTOL:
 
-| Пад | Пин | Таймер | В Betaflight | В `mmix` / `smix` |
+| Пад | Пин | Таймер | В прошивке | В `mmix` / `smix` |
 |---|---|---|---|---|
 | S1 | PB7 | TIM4 | MOTOR 1 | мотор 0 |
 | S2 | PB6 | TIM4 | MOTOR 2 | мотор 1 |
-| S3 | PB0 | TIM3 | SERVO 1 | серва 0 |
-| S4 | PB1 | TIM3 | SERVO 2 | серва 1 |
-| S5 | PC8 | TIM8 | SERVO 3 | серва 2 |
-| S6 | PC9 | TIM8 | SERVO 4 | серва 3 |
-| S7 | PB14 | TIM8 | SERVO 5 | серва 4 |
-| S8 | PA15 | TIM2 | SERVO 6 | серва 5 |
-| S9 | PB10 | TIM2 | SERVO 7 | серва 6 |
-| S10 | PB11 | TIM2 | SERVO 8 (добавлен) | серва 7 |
-| S11 | PB15 | TIM12 | свободен (таймер добавлен) | — |
+| S3 | PB0 | TIM3 | MOTOR 3 | мотор 2 |
+| S4 | PB1 | TIM3 | MOTOR 4 | мотор 3 |
+| S5 | PC8 | TIM8 | SERVO 1 | серва 0 |
+| S6 | PC9 | TIM8 | SERVO 2 | серва 1 |
+| S7 | PB14 | TIM8 | SERVO 3 | серва 2 |
+| S8 | PA15 | TIM2 | SERVO 4 | серва 3 |
+| S9 | PB10 | TIM2 | SERVO 5 | серва 4 |
+| S10 | PB11 | TIM2 | SERVO 6 | серва 5 |
+| S11 | PB15 | TIM12 | SERVO 7 | серва 6 |
 | LED | PA8 | TIM1 | LED_STRIP | — |
 
-Betaflight поддерживает максимум 8 серв, поэтому S11 не может быть девятой сервой.
+- Все 4 мотора работают с DShot и с телеметрией оборотов (у каждого свой DMA).
+- Один таймер управляет либо моторами, либо сервами. S3 и S4 на одном таймере TIM3,
+  поэтому при трёх моторах S4 остаётся пустым — сервой он быть не может.
+- Сервы S5–S11 работают на 50 Гц (`servo_pwm_rate`) и с моторами таймеры не делят.
 
-**Третий мотор и телеметрия оборотов (bidirectional DShot).** Для DShot с телеметрией оборотов
-у пина мотора должен быть DMA, и мотор не может стоять на одном таймере с сервами.
-На этой плате так подходит только пад LED (PA8, TIM1). S10 и S11 без DMA, DShot на них не работает.
-`dshot_bitbang` должен остаться OFF: bitbang занимает TIM1 и TIM8, а на TIM8 стоят сервы S5–S7.
-
+Моторы:
 ```
-resource LED_STRIP 1 NONE
-resource MOTOR 3 A08
 set motor_pwm_protocol = DSHOT300
 set dshot_bidir = ON
-set dshot_bitbang = OFF
+set dshot_bitbang = OFF     # bitbang занимает TIM8, а на нём сервы
 set motor_poles = 14        # число магнитов в колоколе мотора
 save
 ```
 
-После этого проверьте `resource`, `timer` и `dma show`.
+**Прошивайте с полной очисткой (Full chip erase)** или после прошивки выполните `defaults`.
+Иначе останутся старые пины моторов и серв из прошлой конфигурации.
+Проверка: `resource`, `timer`, `dma show`.
 
 ## Ограничения этой версии
 

@@ -21,10 +21,12 @@
 
 #pragma once
 
-// VTOL fork: the pads S10 (PB11) and S11 (PB15) of the board are added.
-// S10 is servo 8. S11 has a timer (TIM12_CH2, no DMA) and is free for
-// "resource MOTOR n B15" (PWM/OneShot only) or other use.
-// Pads: S1 = MOTOR1, S2 = MOTOR2, S3..S10 = SERVO1..SERVO8 (smix servo 0..7).
+// VTOL fork layout for SpeedyBee F405 WING (and its clones, e.g. "F405-Air"):
+//   S1..S4  = MOTOR1..MOTOR4  (TIM4, TIM3; DShot and bidirectional DShot, each with DMA)
+//   S5..S11 = SERVO1..SERVO7  (TIM8, TIM2, TIM12; smix servo 0..6)
+//   LED     = LED_STRIP       (TIM1)
+// A timer drives either motors or servos, so pad S4 (TIM3, with S3) can be
+// a motor or unused, but not a servo.
 
 #define FC_TARGET_MCU      STM32F405
 
@@ -57,16 +59,17 @@
 #define DEFAULT_DSHOT_BITBANG DSHOT_BITBANG_OFF
 
 #define BEEPER_PIN         PC15
-#define MOTOR1_PIN         PB7
-#define MOTOR2_PIN         PB6
-#define SERVO1_PIN         PB0
-#define SERVO2_PIN         PB1
-#define SERVO3_PIN         PC8
-#define SERVO4_PIN         PC9
-#define SERVO5_PIN         PB14
-#define SERVO6_PIN         PA15
-#define SERVO7_PIN         PB10
-#define SERVO8_PIN         PB11   // pad S10
+#define MOTOR1_PIN         PB7    // pad S1
+#define MOTOR2_PIN         PB6    // pad S2
+#define MOTOR3_PIN         PB0    // pad S3
+#define MOTOR4_PIN         PB1    // pad S4
+#define SERVO1_PIN         PC8    // pad S5
+#define SERVO2_PIN         PC9    // pad S6
+#define SERVO3_PIN         PB14   // pad S7
+#define SERVO4_PIN         PA15   // pad S8
+#define SERVO5_PIN         PB10   // pad S9
+#define SERVO6_PIN         PB11   // pad S10
+#define SERVO7_PIN         PB15   // pad S11
 #define LED_STRIP_PIN      PA8
 #define UART1_TX_PIN       PA9
 #define UART2_TX_PIN       PA2
@@ -104,8 +107,8 @@
 #define TIMER_PIN_MAPPING \
     TIMER_PIN_MAP( 0, PB7 , 1,  0) \
     TIMER_PIN_MAP( 1, PB6 , 1,  0) \
-    TIMER_PIN_MAP( 2, PB0 , 2, -1) \
-    TIMER_PIN_MAP( 3, PB1 , 2, -1) \
+    TIMER_PIN_MAP( 2, PB0 , 2,  0) \
+    TIMER_PIN_MAP( 3, PB1 , 2,  0) \
     TIMER_PIN_MAP( 4, PC8 , 2, -1) \
     TIMER_PIN_MAP( 5, PC9 , 2, -1) \
     TIMER_PIN_MAP( 6, PB14, 2, -1) \
