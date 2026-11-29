@@ -1,0 +1,79 @@
+# Betaflight VTOL (feature/mixer-profiles) - tilt-rotor like the HEEWING T-1 Ranger VTOL
+# Two front motors on tilt servos, one rear lift motor, ailerons, elevator.
+# Profile 1 = airplane (FW), profile 2 = multirotor (MC), the INAV/HeeWing order.
+# Flash with "Full chip erase" first. Test WITHOUT propellers.
+#
+# Wiring (SpeedyBee F405 WING layout of this fork):
+#   S1 = motor 0  front left       S5 = servo 0  left tilt servo
+#   S2 = motor 1  front right      S6 = servo 1  right tilt servo (mirrored)
+#   S3 = motor 2  rear lift motor  S7 = servo 2  ailerons (Y cable)
+#                                  S8 = servo 3  elevator
+#
+# Tilt servos: 1500 us = 45 deg (transition). One rule gives at most 500 us,
+# so 1000 us = vertical (MC) and 2000 us = horizontal (FW) on the left servo.
+# The yaw rule needs 150 us past vertical. Calibrate on the bench, see the guide.
+
+# --- motors
+set motor_pwm_protocol = DSHOT300
+set dshot_bidir = ON
+set dshot_bitbang = OFF
+set motor_poles = 14
+
+# --- servo end points: servo <n> <min> <max> <middle> <rate> <forward>
+servo 0 850 2050 1500 100 -1
+servo 1 950 2150 1500 -100 -1
+servo 2 1000 2000 1500 100 -1
+servo 3 1000 2000 1500 100 -1
+
+# --- mixer profile 1: airplane
+mixer CUSTOMAIRPLANE
+mixer_profile 1
+mmix reset
+mmix 0  1.000  0.000  0.000  0.000
+mmix 1  1.000  0.000  0.000  0.000
+mmix 2 -1.000  0.000  0.000  0.000
+smix reset
+# tilt servos horizontal (+500 us), 1 s for 1000 us
+smix 0 0 15 100 100 0 100 0
+smix 1 1 15 100 100 0 100 0
+# ailerons and elevator, full authority
+smix 2 2 0 100 0 0 100 0
+smix 3 3 1 100 0 0 100 0
+
+# --- mixer profile 2: multirotor
+set mixer_profile2_platform = MULTIROTOR
+mixer_profile 2
+mmix reset
+mmix 0  1.000  1.000 -0.667  0.000
+mmix 1  1.000 -1.000 -0.667  0.000
+mmix 2  1.000  0.000  1.333  0.000
+smix reset
+# tilt servos vertical (-500 us); the first speed-limited rule of each servo
+smix 0 0 15 -100 100 0 100 0
+smix 1 1 15 -100 100 0 100 0
+# MIXER TRANSITION: +500 us = 45 deg forward
+smix 2 0 14 100 100 0 100 0
+smix 3 1 14 100 100 0 100 0
+# yaw by differential tilt, +-150 us at full yaw (about 13 deg)
+smix 4 0 2 30 0 0 100 0
+smix 5 1 2 -30 0 0 100 0
+# control surfaces at 50 % in multirotor mode
+smix 6 2 0 50 0 0 100 0
+smix 7 3 1 50 0 0 100 0
+mixer_profile 1
+
+set mixer_pid_profile_linking = ON
+set mixer_profile1_motor_stop = OFF
+set mixer_profile2_motor_stop = OFF
+# PID profile 1 (airplane) starts with the multirotor defaults. They are too high
+# for control surfaces: lower them before the first airplane flight.
+
+# --- modes: ARM on AUX1, 3-position VTOL switch on channel 9 (AUX5), like HeeWing
+#   low  (900..1300)  = airplane
+#   mid  (1300..1700) = multirotor + transition (motors at 45 deg)
+#   high (1700..2100) = multirotor
+aux 0 0 0 1700 2100 0 0
+aux 1 59 4 1300 2100 0 0
+aux 2 60 4 1300 1700 0 0
+
+save
