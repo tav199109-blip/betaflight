@@ -603,7 +603,8 @@ class DfuSeFlasher {
 
   async readTransferSize() {
     try {
-      const r = await this.device.controlTransferIn({ requestType: 'standard', recipient: 'device', request: 6, value: 0x0200, index: 0 }, 1024);
+      // wLength 255, like Betaflight App: some USB stacks fail longer descriptor reads
+      const r = await this.device.controlTransferIn({ requestType: 'standard', recipient: 'device', request: 6, value: 0x0200, index: 0 }, 255);
       const v = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
       for (let i = 0; i + 1 < v.length && v[i] > 0; i += v[i]) {
         if (v[i + 1] === 0x21 && v[i] >= 7) return v[i + 5] | (v[i + 6] << 8);   // DFU functional descriptor
@@ -616,9 +617,25 @@ class DfuSeFlasher {
     return { requestType: 'class', recipient: 'interface', request, value, index: this.iface };
   }
 
-  async getStatus() {
-    const r = await this.device.controlTransferIn(this.setup(DFU.GETSTATUS), 6);
-    if (r.status !== 'ok') throw new Error(`DFU GETSTATUS: ${r.status}`);
+  // The STM32 bootloader does not answer while it erases flash (a full chip
+  // erase takes up to about 30 s), so the status request fails. Try again
+  // until busyMs is over.
+  async getStatus(busyMs = 2000) {
+    let r = null, lastError = null;
+    const end = Date.now() + busyMs;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        r = await this.device.controlTransferIn(this.setup(DFU.GETSTATUS), 6);
+        if (r.status === 'ok' && r.data && r.data.byteLength >= 5) break;
+        lastError = new Error(r.status);
+      } catch (e) {
+        lastError = e;
+      }
+      r = null;
+      if (Date.now() > end) break;
+      await this.sleep(Math.min(100 * (attempt + 1), 500));
+    }
+    if (!r) throw new Error(`DFU GETSTATUS: ${lastError ? lastError.message : 'нет ответа'}`);
     const v = r.data;
     return { status: v.getUint8(0), pollTimeout: v.getUint8(1) | (v.getUint8(2) << 8) | (v.getUint8(3) << 16), state: v.getUint8(4) };
   }
@@ -634,11 +651,11 @@ class DfuSeFlasher {
   }
 
   // DNLOAD, then wait until the device has done the command
-  async download(blockNum, data, what) {
+  async download(blockNum, data, what, busyMs = 2000) {
     const r = await this.device.controlTransferOut(this.setup(DFU.DNLOAD, blockNum), data);
     if (r.status !== 'ok') throw new Error(`DFU ${what}: ${r.status}`);
     for (;;) {
-      const st = await this.getStatus();
+      const st = await this.getStatus(busyMs);
       if (st.status !== 0) {
         await this.clearStatus();
         throw new Error(`DFU ${what}: ошибка ${st.status}`);
@@ -658,14 +675,14 @@ class DfuSeFlasher {
   async erase(segments, fullErase) {
     if (fullErase) {
       this.progress('Полная очистка флеша…', 0);
-      await this.download(0, Uint8Array.of(DFU.CMD_ERASE), 'очистка');
+      await this.download(0, Uint8Array.of(DFU.CMD_ERASE), 'очистка', 60000);
       this.progress('Полная очистка флеша…', 1);
       return;
     }
     const list = sectorsToErase(this.layout, segments);
     for (let i = 0; i < list.length; i++) {
       this.progress(`Очистка сектора ${i + 1} из ${list.length}`, i / list.length);
-      await this.download(0, this.le32(DFU.CMD_ERASE, list[i].start), 'очистка');
+      await this.download(0, this.le32(DFU.CMD_ERASE, list[i].start), 'очистка', 10000);
     }
   }
 
@@ -714,14 +731,19 @@ class DfuSeFlasher {
     try { await this.device.close(); } catch (e) { /* already gone */ }
   }
 
+  async step(name, fn) {
+    try { return await fn(); }
+    catch (e) { throw new Error(`${name}: ${e.message}`); }
+  }
+
   async flash(hex, { fullErase = false, verify = true } = {}) {
     const problem = checkHexFits(this.layout, hex.segments);
     if (problem) throw new Error(problem);
     const total = hex.segments.reduce((a, s) => a + s.data.length, 0);
-    await this.toIdle();
-    await this.erase(hex.segments, fullErase);
-    await this.write(hex.segments, total);
-    if (verify) await this.verify(hex.segments, total);
+    await this.step('Подготовка DFU', () => this.toIdle());
+    await this.step('Очистка', () => this.erase(hex.segments, fullErase));
+    await this.step('Запись', () => this.write(hex.segments, total));
+    if (verify) await this.step('Проверка', () => this.verify(hex.segments, total));
     this.progress('Запуск прошивки', 1);
     await this.leave(this.layout.start);
   }

@@ -91,7 +91,9 @@ class MockDfuSe {
       return { status: 'ok', data: new DataView(d.buffer) };
     }
     if (setup.request === DFU.GETSTATUS) {
+      if (this.busyFailures > 0) { this.busyFailures--; throw new Error('A transfer error has occurred.'); }
       if (this.state === DFU.dfuDNLOAD_SYNC && this.pending) {
+        if (this.pending.kind === 'command' && this.pending.bytes[0] === DFU.CMD_ERASE) this.busyFailures = this.failAfterErase || 0;
         const p = this.pending; this.pending = null;
         if (this.run(p)) this.state = DFU.dfuDNBUSY;
         const out = Uint8Array.of(this.status, 3, 0, 0, this.state, 0);

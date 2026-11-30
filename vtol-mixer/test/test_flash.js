@@ -34,11 +34,12 @@ function makeHex(segments) {
 
 function rnd(n, seed) { const d = new Uint8Array(n); let x = seed; for (let i = 0; i < n; i++) { x = (x * 1103515245 + 12345) >>> 0; d[i] = x >>> 24; } return d; }
 
-const quietSleep = () => Promise.resolve();
+const quietSleep = () => new Promise(r => setImmediate(r));
 const CONFIG = 0x08004000;
 
-async function flashWith(hexText, opts, mockOpts) {
+async function flashWith(hexText, opts, mockOpts, tweak) {
   const dev = new MockDfuSe(mockOpts);
+  if (tweak) tweak(dev);
   dev.flash.fill(0xab, CONFIG - 0x08000000, CONFIG - 0x08000000 + 16384);   // saved settings
   const steps = new Set();
   const fl = new F.DfuSeFlasher(dev, { sleep: quietSleep, progress: s => steps.add(s.replace(/ \d+ из \d+/, '')) });
@@ -86,6 +87,11 @@ function memEquals(dev, hex) {
   assert.strictEqual(r.dev.stats.massErase, 1);
   assert.ok(r.dev.flash.subarray(CONFIG - 0x08000000, CONFIG - 0x08000000 + 16384).every(b => b === 0xff), 'settings not erased');
   console.log('full chip erase: ok');
+
+  // the bootloader does not answer while it erases (as on real hardware)
+  r = await flashWith(text, { fullErase: true, verify: true }, { }, dev => { dev.failAfterErase = 8; });
+  assert.ok(memEquals(r.dev, r.hex));
+  console.log('busy device during erase: ok');
 
   // a different transfer size from the descriptor
   r = await flashWith(text, { fullErase: false, verify: true }, { transferSize: 1024 });
