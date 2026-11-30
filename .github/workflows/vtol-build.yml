@@ -1,5 +1,6 @@
 # Builds the mixer profile (VTOL) firmware for the boards in the matrix
-# and runs the mixer profile unit test. The hex files are build artifacts.
+# and runs the mixer profile unit test. The publish job puts the hex files
+# on the vtol-latest release and on the firmware branch.
 
 name: VTOL build
 
@@ -59,3 +60,67 @@ jobs:
           path: |
             obj/*.hex
           retention-days: 60
+
+  # Publishes the firmware for people and for the VTOL Mixer editor:
+  # - the "vtol-latest" pre-release, with the hex files to download
+  # - the "firmware" branch, with the hex files and manifest.json.
+  #   raw.githubusercontent.com allows CORS, so the editor can read it.
+  publish:
+    name: Publish firmware
+    needs: [ test, build ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the build artifacts
+        uses: actions/download-artifact@v5
+        with:
+          path: artifacts
+
+      - name: Prepare the files
+        run: |
+          mkdir -p out
+          for dir in artifacts/*/; do
+            board=$(basename "$dir")
+            hex=$(ls "$dir"*.hex | head -1)
+            cp "$hex" "out/$board.hex"
+            echo "$board <- $(basename "$hex")"
+          done
+          python3 - <<'PY'
+          import hashlib, json, os, datetime
+          sha = os.environ["GITHUB_SHA"]
+          boards = {}
+          for name in sorted(os.listdir("out")):
+              if name.endswith(".hex"):
+                  data = open(os.path.join("out", name), "rb").read()
+                  boards[name[:-4]] = {"file": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+          manifest = {
+              "commit": sha,
+              "revision": sha[:9],
+              "branch": os.environ["GITHUB_REF_NAME"],
+              "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "boards": boards,
+          }
+          json.dump(manifest, open("out/manifest.json", "w"), indent=2)
+          print(json.dumps(manifest, indent=2))
+          PY
+
+      - name: Update the firmware branch
+        working-directory: out
+        run: |
+          git init -q -b firmware
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -qm "Firmware ${GITHUB_SHA::9} from ${GITHUB_REF_NAME}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" firmware
+
+      - name: Update the vtol-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete vtol-latest --yes --cleanup-tag -R "${{ github.repository }}" || true
+          gh release create vtol-latest out/*.hex out/manifest.json -R "${{ github.repository }}" \
+            --prerelease --target "$GITHUB_SHA" \
+            --title "VTOL firmware ${GITHUB_SHA::9}" \
+            --notes "Mixer profile (VTOL) firmware, built from ${GITHUB_REF_NAME} at ${GITHUB_SHA}."
