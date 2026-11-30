@@ -80,12 +80,14 @@ jobs:
       - name: Prepare the files
         run: |
           mkdir -p out
-          for dir in artifacts/*/; do
-            board=$(basename "$dir")
-            hex=$(ls "$dir"*.hex | head -1)
+          find artifacts -name '*.hex' -print
+          # betaflight_<version>_<BOARD>_<revision>.hex -> <BOARD>.hex
+          for hex in $(find artifacts -name '*.hex'); do
+            board=$(basename "$hex" .hex | sed -E 's/^betaflight_[^_]+_//; s/_[0-9a-f]{7,}$//')
             cp "$hex" "out/$board.hex"
             echo "$board <- $(basename "$hex")"
           done
+          ls out/*.hex
           python3 - <<'PY'
           import hashlib, json, os, datetime
           sha = os.environ["GITHUB_SHA"]
