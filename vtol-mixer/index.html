@@ -11,6 +11,7 @@
     --fw: #2563eb; --mc: #9333ea; --input: #fbfbfc;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   header { background: #1d2330; color: #fff; padding: 14px 20px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; position: sticky; top: 0; z-index: 5; }
   header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .2px; }
@@ -55,6 +56,11 @@
   .hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
   .pill-help { display: inline-block; font-size: 11px; color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; padding: 1px 6px; }
   details summary { cursor: pointer; color: var(--muted); }
+  .progress { height: 10px; background: #eceef2; border-radius: 99px; overflow: hidden; margin: 10px 0 4px; }
+  .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+  .fwstate { font-size: 13px; margin: 8px 0 0; }
+  .fwstate.ok { color: var(--ok); } .fwstate.warn { color: var(--warn); } .fwstate.err { color: var(--err); }
+  .card.fw h2 .tag { background: #2c3446; }
 </style>
 </head>
 <body>
@@ -77,6 +83,48 @@
   <div class="notice">
     Закройте Betaflight App (или отключитесь в нём) перед подключением — порт может занимать только одна программа.
     Первые проверки — <b>без пропеллеров</b>.
+  </div>
+
+  <div class="card fw" id="fwCard">
+    <h2>Прошивка и обновление <span class="tag">DFU</span></h2>
+    <div class="row">
+      <label class="field">Откуда
+        <select id="fwSource">
+          <option value="github" selected>GitHub — последняя VTOL-сборка</option>
+          <option value="file">Файл .hex с компьютера</option>
+        </select>
+      </label>
+      <label class="field" id="fwBoardField">Плата
+        <select id="fwBoard"><option value="SPEEDYBEEF405WING">SPEEDYBEEF405WING</option></select>
+      </label>
+      <label class="field" id="fwFileField" hidden>Файл
+        <input type="file" id="fwFile" accept=".hex">
+      </label>
+      <button id="btnCheckUpdate">Проверить обновления</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label class="field"><span><input type="checkbox" id="fwBackup" checked> Сохранить настройки FC в файл перед прошивкой</span></label>
+      <label class="field"><span><input type="checkbox" id="fwFullErase"> Полная очистка (Full chip erase)</span>
+        <span class="hint" style="margin:0">стирает все настройки; нужна при первой прошивке VTOL-сборки</span></label>
+      <label class="field"><span><input type="checkbox" id="fwVerify" checked> Проверить после записи</span></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="btnFlash" class="primary">Прошить</button>
+      <button id="btnPickDfu" hidden>Выбрать DFU-устройство</button>
+      <button id="btnRestore">Восстановить настройки из файла</button>
+      <input type="file" id="restoreFile" accept=".txt" hidden>
+    </div>
+    <div class="progress"><div id="fwBar"></div></div>
+    <p class="fwstate" id="fwState">Прошивка не выбрана.</p>
+    <details style="margin-top:8px">
+      <summary>Как это работает и что делать, если не видно устройства</summary>
+      <p class="hint">Если FC подключён, страница сохраняет настройки (<code>diff all</code>), переводит FC в режим прошивки
+        командой <code>bl</code> (в INAV — <code>dfu</code>) и прошивает его через USB (WebUSB, как Betaflight App).
+        Без подключения: зажмите кнопку BOOT на плате, вставьте USB и нажмите «Прошить».</p>
+      <p class="hint">Windows: если в списке нет «STM32 BOOTLOADER» / «DFU in FS Mode», установите для него драйвер WinUSB
+        (ImpulseRC Driver Fixer или Zadig) — так же, как для Betaflight App.</p>
+      <p class="hint">Репозиторий сборок: <input type="text" id="fwRepo" value="tav199109-blip/betaflight" size="28"></p>
+    </details>
   </div>
 
   <div class="card">
@@ -373,9 +421,287 @@ if (typeof module !== 'undefined') {
 }
 // CORE-END
 
+// FLASH-CORE-START — Intel HEX and STM32 DfuSe flashing (WebUSB), also used by the tests
+const DFU = {
+  DETACH: 0, DNLOAD: 1, UPLOAD: 2, GETSTATUS: 3, CLRSTATUS: 4, GETSTATE: 5, ABORT: 6,
+  // states
+  appIDLE: 0, appDETACH: 1, dfuIDLE: 2, dfuDNLOAD_SYNC: 3, dfuDNBUSY: 4, dfuDNLOAD_IDLE: 5,
+  dfuMANIFEST_SYNC: 6, dfuMANIFEST: 7, dfuMANIFEST_WAIT_RESET: 8, dfuUPLOAD_IDLE: 9, dfuERROR: 10,
+  // DfuSe commands (sent with wBlockNum = 0)
+  CMD_SET_ADDRESS: 0x21, CMD_ERASE: 0x41,
+};
+const STM32_DFU_FILTERS = [{ vendorId: 0x0483, productId: 0xdf11 }];
+// STM32F405/F407 with 1 MB flash, used if the device gives no memory layout
+const DEFAULT_F4_LAYOUT = '@Internal Flash  /0x08000000/04*016Kg,01*064Kg,07*128Kg';
+
+function parseIntelHex(text) {
+  const bytes = new Map();   // address -> byte, then sorted into segments
+  let base = 0, eof = false, start = null;
+  const lines = text.split(/\r?\n/);
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n].trim();
+    if (!line) continue;
+    if (line[0] !== ':' || line.length < 11 || (line.length - 1) % 2) throw new Error(`HEX: неверная строка ${n + 1}`);
+    const rec = [];
+    for (let i = 1; i < line.length; i += 2) {
+      const b = parseInt(line.substr(i, 2), 16);
+      if (Number.isNaN(b)) throw new Error(`HEX: неверный символ в строке ${n + 1}`);
+      rec.push(b);
+    }
+    const len = rec[0];
+    if (rec.length !== len + 5) throw new Error(`HEX: неверная длина в строке ${n + 1}`);
+    if ((rec.reduce((a, b) => a + b, 0) & 0xff) !== 0) throw new Error(`HEX: ошибка контрольной суммы в строке ${n + 1}`);
+    const offset = (rec[1] << 8) | rec[2];
+    const type = rec[3];
+    const data = rec.slice(4, 4 + len);
+    if (type === 0) {
+      for (let i = 0; i < len; i++) bytes.set(base + offset + i, data[i]);
+    } else if (type === 1) {
+      eof = true; break;
+    } else if (type === 2) {
+      base = ((data[0] << 8) | data[1]) * 16;
+    } else if (type === 4) {
+      base = ((data[0] << 8) | data[1]) * 65536;
+    } else if (type === 5) {
+      start = ((data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3]) >>> 0;
+    }
+  }
+  if (!eof) throw new Error('HEX: нет записи конца файла — файл обрезан?');
+  const addrs = [...bytes.keys()].sort((a, b) => a - b);
+  const segments = [];
+  let cur = null;
+  for (const a of addrs) {
+    if (!cur || a !== cur.address + cur.bytes.length) {
+      cur = { address: a, bytes: [] };
+      segments.push(cur);
+    }
+    cur.bytes.push(bytes.get(a));
+  }
+  const out = segments.map(s => ({ address: s.address, data: Uint8Array.from(s.bytes) }));
+  return { segments: out, start, size: addrs.length };
+}
+
+// "@Internal Flash  /0x08000000/04*016Kg,01*064Kg,07*128Kg"
+function parseDfuMemoryLayout(desc) {
+  const m = /^@([^/]*)\/(0x[0-9a-fA-F]+)\/(.*)$/.exec((desc || '').trim());
+  if (!m) return null;
+  let address = parseInt(m[2], 16);
+  const sectors = [];
+  for (const part of m[3].split(',')) {
+    const p = /^\s*(\d+)\*(\d+)\s*([KMB ]?)([a-g])/.exec(part);
+    if (!p) continue;
+    const count = +p[1];
+    const mult = p[3] === 'K' ? 1024 : p[3] === 'M' ? 1048576 : 1;
+    const size = +p[2] * mult;
+    const type = p[4].charCodeAt(0) - 'a'.charCodeAt(0) + 1;  // bit0 readable, bit1 erasable, bit2 writable
+    for (let i = 0; i < count; i++) {
+      sectors.push({ start: address, size, readable: !!(type & 1), erasable: !!(type & 2), writable: !!(type & 4) });
+      address += size;
+    }
+  }
+  return { name: m[1].trim(), start: parseInt(m[2], 16), end: address, sectors };
+}
+
+function sectorsToErase(layout, segments) {
+  const out = [];
+  for (const s of layout.sectors) {
+    const touched = segments.some(seg => seg.address < s.start + s.size && seg.address + seg.data.length > s.start);
+    if (touched) out.push(s);
+  }
+  return out;
+}
+
+function checkHexFits(layout, segments) {
+  for (const seg of segments) {
+    const end = seg.address + seg.data.length;
+    if (seg.address < layout.start || end > layout.end) {
+      return `Прошивка не помещается во флеш: 0x${seg.address.toString(16)}–0x${end.toString(16)}, а флеш 0x${layout.start.toString(16)}–0x${layout.end.toString(16)}. Это прошивка для другого процессора?`;
+    }
+  }
+  return null;
+}
+
+// Does the firmware contain the board name (Betaflight stores it as text)?
+function hexContainsText(segments, text) {
+  if (!text) return true;
+  const needle = Array.from(text, c => c.charCodeAt(0));
+  for (const seg of segments) {
+    const d = seg.data;
+    outer: for (let i = 0; i + needle.length <= d.length; i++) {
+      for (let j = 0; j < needle.length; j++) if (d[i + j] !== needle[j]) continue outer;
+      return true;
+    }
+  }
+  return false;
+}
+
+class DfuSeFlasher {
+  constructor(device, { log = () => {}, progress = () => {}, sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+    this.device = device; this.log = log; this.progress = progress; this.sleep = sleep;
+    this.iface = 0; this.transferSize = 2048; this.layout = null;
+  }
+
+  async open() {
+    const d = this.device;
+    await d.open();
+    if (d.configuration === null || d.configuration === undefined) await d.selectConfiguration(1);
+    // The STM32 ROM bootloader has one alternate setting for each memory.
+    // Use the internal flash.
+    let alt = null;
+    for (const intf of d.configuration.interfaces) {
+      for (const a of intf.alternates) {
+        if (a.interfaceClass !== 0xfe || a.interfaceSubclass !== 0x01) continue;
+        const isFlash = /internal flash/i.test(a.interfaceName || '');
+        if (!alt || (isFlash && !/internal flash/i.test(alt.interfaceName || ''))) {
+          alt = a;
+          this.iface = intf.interfaceNumber;
+        }
+      }
+    }
+    if (!alt) throw new Error('Это не DFU-устройство');
+    await d.claimInterface(this.iface);
+    await d.selectAlternateInterface(this.iface, alt.alternateSetting);
+    this.layout = parseDfuMemoryLayout(alt.interfaceName) || parseDfuMemoryLayout(DEFAULT_F4_LAYOUT);
+    this.transferSize = await this.readTransferSize();
+    this.log(`DFU: ${this.layout.name}, 0x${this.layout.start.toString(16)}–0x${this.layout.end.toString(16)}, блок ${this.transferSize} байт`);
+  }
+
+  async readTransferSize() {
+    try {
+      const r = await this.device.controlTransferIn({ requestType: 'standard', recipient: 'device', request: 6, value: 0x0200, index: 0 }, 1024);
+      const v = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+      for (let i = 0; i + 1 < v.length && v[i] > 0; i += v[i]) {
+        if (v[i + 1] === 0x21 && v[i] >= 7) return v[i + 5] | (v[i + 6] << 8);   // DFU functional descriptor
+      }
+    } catch (e) { /* use the default */ }
+    return 2048;
+  }
+
+  setup(request, value = 0) {
+    return { requestType: 'class', recipient: 'interface', request, value, index: this.iface };
+  }
+
+  async getStatus() {
+    const r = await this.device.controlTransferIn(this.setup(DFU.GETSTATUS), 6);
+    if (r.status !== 'ok') throw new Error(`DFU GETSTATUS: ${r.status}`);
+    const v = r.data;
+    return { status: v.getUint8(0), pollTimeout: v.getUint8(1) | (v.getUint8(2) << 8) | (v.getUint8(3) << 16), state: v.getUint8(4) };
+  }
+
+  async clearStatus() { await this.device.controlTransferOut(this.setup(DFU.CLRSTATUS)); }
+  async abort() { await this.device.controlTransferOut(this.setup(DFU.ABORT)); }
+
+  async toIdle() {
+    let st = await this.getStatus();
+    if (st.state === DFU.dfuERROR) { await this.clearStatus(); st = await this.getStatus(); }
+    if (st.state !== DFU.dfuIDLE) { await this.abort(); st = await this.getStatus(); }
+    if (st.state !== DFU.dfuIDLE) throw new Error(`DFU: устройство не готово (состояние ${st.state})`);
+  }
+
+  // DNLOAD, then wait until the device has done the command
+  async download(blockNum, data, what) {
+    const r = await this.device.controlTransferOut(this.setup(DFU.DNLOAD, blockNum), data);
+    if (r.status !== 'ok') throw new Error(`DFU ${what}: ${r.status}`);
+    for (;;) {
+      const st = await this.getStatus();
+      if (st.status !== 0) {
+        await this.clearStatus();
+        throw new Error(`DFU ${what}: ошибка ${st.status}`);
+      }
+      if (st.state === DFU.dfuDNLOAD_IDLE || st.state === DFU.dfuIDLE) return;
+      if (st.state === DFU.dfuMANIFEST || st.state === DFU.dfuMANIFEST_WAIT_RESET) return;
+      await this.sleep(Math.max(st.pollTimeout, 5));
+    }
+  }
+
+  le32(cmd, address) {
+    return Uint8Array.of(cmd, address & 0xff, (address >>> 8) & 0xff, (address >>> 16) & 0xff, (address >>> 24) & 0xff);
+  }
+
+  async setAddress(address) { await this.download(0, this.le32(DFU.CMD_SET_ADDRESS, address), 'адрес'); }
+
+  async erase(segments, fullErase) {
+    if (fullErase) {
+      this.progress('Полная очистка флеша…', 0);
+      await this.download(0, Uint8Array.of(DFU.CMD_ERASE), 'очистка');
+      this.progress('Полная очистка флеша…', 1);
+      return;
+    }
+    const list = sectorsToErase(this.layout, segments);
+    for (let i = 0; i < list.length; i++) {
+      this.progress(`Очистка сектора ${i + 1} из ${list.length}`, i / list.length);
+      await this.download(0, this.le32(DFU.CMD_ERASE, list[i].start), 'очистка');
+    }
+  }
+
+  async write(segments, total) {
+    let done = 0;
+    for (const seg of segments) {
+      await this.setAddress(seg.address);
+      for (let off = 0, block = 2; off < seg.data.length; off += this.transferSize, block++) {
+        const chunk = seg.data.subarray(off, off + this.transferSize);
+        await this.download(block, chunk, 'запись');
+        done += chunk.length;
+        this.progress('Запись', done / total);
+      }
+    }
+  }
+
+  async verify(segments, total) {
+    let done = 0;
+    for (const seg of segments) {
+      await this.toIdle();
+      await this.setAddress(seg.address);
+      await this.abort();
+      for (let off = 0, block = 2; off < seg.data.length; off += this.transferSize, block++) {
+        const want = seg.data.subarray(off, off + this.transferSize);
+        const r = await this.device.controlTransferIn(this.setup(DFU.UPLOAD, block), this.transferSize);
+        if (r.status !== 'ok') throw new Error(`DFU чтение: ${r.status}`);
+        const got = new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+        for (let i = 0; i < want.length; i++) {
+          if (got[i] !== want[i]) throw new Error(`Проверка не прошла по адресу 0x${(seg.address + off + i).toString(16)}`);
+        }
+        done += want.length;
+        this.progress('Проверка', done / total);
+      }
+      await this.abort();
+    }
+  }
+
+  // Start the new firmware
+  async leave(address) {
+    try {
+      await this.toIdle();
+      await this.setAddress(address);
+      await this.device.controlTransferOut(this.setup(DFU.DNLOAD, 0), new Uint8Array(0));
+      await this.getStatus();   // starts the manifestation, the device resets
+    } catch (e) { /* the device disconnects when it resets */ }
+    try { await this.device.close(); } catch (e) { /* already gone */ }
+  }
+
+  async flash(hex, { fullErase = false, verify = true } = {}) {
+    const problem = checkHexFits(this.layout, hex.segments);
+    if (problem) throw new Error(problem);
+    const total = hex.segments.reduce((a, s) => a + s.data.length, 0);
+    await this.toIdle();
+    await this.erase(hex.segments, fullErase);
+    await this.write(hex.segments, total);
+    if (verify) await this.verify(hex.segments, total);
+    this.progress('Запуск прошивки', 1);
+    await this.leave(this.layout.start);
+  }
+}
+
+if (typeof module !== 'undefined') {
+  module.exports = { DFU, STM32_DFU_FILTERS, DEFAULT_F4_LAYOUT, parseIntelHex, parseDfuMemoryLayout, sectorsToErase, checkHexFits, hexContainsText, DfuSeFlasher };
+}
+// FLASH-CORE-END
+
+
 if (typeof document !== 'undefined') {
   let cfg = emptyConfig();
   let port = null, reader = null, writer = null, rxText = '', inCli = false, busy = false;
+  let fcInfo = null, manifest = null, pendingFlash = null, lastBackup = null;
 
   const $ = id => document.getElementById(id);
   const logEl = $('log');
@@ -388,6 +714,8 @@ if (typeof document !== 'undefined') {
     $('btnWrite').disabled = !connected || busy;
     $('btnExit').disabled = !connected || busy;
     $('btnConnect').disabled = busy;
+    $('btnFlash').disabled = busy || !('usb' in navigator);
+    $('btnRestore').disabled = busy || !connected;
   }
 
   // ---------- UI ----------
@@ -626,19 +954,23 @@ if (typeof document !== 'undefined') {
   async function withBusy(label, fn) {
     busy = true; setButtons(); setStatus(label, 'busy');
     try { await fn(); }
-    catch (e) { setStatus('ошибка', 'bad'); alert(e.message); }
+    catch (e) { setStatus('ошибка', 'bad'); setFw(e.message, 'err'); alert(e.message); }
     finally { busy = false; setButtons(); }
   }
 
   async function readFromFc() {
     await withBusy('чтение…', async () => {
       await enterCli();
-      const ver = await cmd('version');
-      const vline = ver.split(/\r?\n/).find(l => /Betaflight/.test(l));
-      $('fwinfo').textContent = vline ? vline.replace(/^#\s*/, '') : '';
-      let profileOk = true;
-      try { await cmd('mixer_profile 1'); } catch { profileOk = false; }
-      if (!profileOk) throw new Error('В этой прошивке нет профилей микшера. Прошейте VTOL-сборку (ветка feature/mixer-profiles).');
+      fcInfo = parseFcVersion(await cmd('version'));
+      $('fwinfo').textContent = fcInfo.line;
+      if (fcInfo.firmware === 'Betaflight') {
+        try { await cmd('mixer_profile 1'); fcInfo.vtol = true; } catch { fcInfo.vtol = false; }
+      }
+      showFirmwareState();
+      if (!fcInfo.vtol) {
+        setStatus(`${fcInfo.firmware || 'FC'}: не VTOL-прошивка — можно прошить`, 'busy');
+        return;
+      }
       const next = emptyConfig();
       next.mixer = parseMixerName(await cmd('mixer')) || 'CUSTOMAIRPLANE';
       next.profiles[0] = parseMixerSection((await cmd('mmix')) + '\n' + (await cmd('smix')));
@@ -671,6 +1003,205 @@ if (typeof document !== 'undefined') {
     });
   }
 
+  // ---------- firmware: update check, backup, DFU flashing ----------
+  function parseFcVersion(text) {
+    const line = (text.split(/\r?\n/).find(l => /Betaflight|INAV/.test(l)) || '').replace(/^#\s*/, '').trim();
+    const info = { line, firmware: null, board: null, revision: null, vtol: false };
+    let m;
+    if ((m = /^Betaflight\s*\/\s*(\S+)/.exec(line))) { info.firmware = 'Betaflight'; info.board = m[1]; }
+    else if ((m = /^INAV\/(\S+)/.exec(line))) { info.firmware = 'INAV'; info.board = m[1]; }
+    if ((m = /\(([0-9a-f]{7,})\)/.exec(line))) info.revision = m[1];
+    return info;
+  }
+
+  function setFw(text, cls) { const el = $('fwState'); el.textContent = text; el.className = 'fwstate ' + (cls || ''); }
+  function setBar(f) { $('fwBar').style.width = `${Math.round(Math.max(0, Math.min(1, f)) * 100)}%`; }
+  function repo() { return $('fwRepo').value.trim() || 'tav199109-blip/betaflight'; }
+  function rawUrl(file) { return `https://raw.githubusercontent.com/${repo()}/firmware/${file}?t=${Date.now()}`; }
+  const fmtDate = iso => new Date(iso).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+
+  async function loadManifest() {
+    const r = await fetch(rawUrl('manifest.json'), { cache: 'no-store' });
+    if (!r.ok) throw new Error(`Не удалось прочитать список сборок (HTTP ${r.status}). Сборка ещё не опубликована?`);
+    manifest = await r.json();
+    const sel = $('fwBoard'), keep = sel.value;
+    sel.innerHTML = Object.keys(manifest.boards).map(b => `<option value="${b}">${b}</option>`).join('');
+    if (manifest.boards[keep]) sel.value = keep;
+    else if (fcInfo && manifest.boards[fcInfo.board]) sel.value = fcInfo.board;
+    return manifest;
+  }
+
+  function showFirmwareState() {
+    if ($('fwSource').value === 'file') {
+      const f = $('fwFile').files[0];
+      setFw(f ? `Файл: ${f.name} (${Math.round(f.size / 1024)} КБ)` : 'Выберите файл .hex.');
+      return;
+    }
+    if (!manifest) { setFw('Нажмите «Проверить обновления».'); return; }
+    const build = `Сборка ${manifest.revision} от ${fmtDate(manifest.date)} (ветка ${manifest.branch})`;
+    if (!fcInfo || !fcInfo.firmware) { setFw(`${build}. FC не подключён.`); return; }
+    if (!fcInfo.vtol) { setFw(`${build}. На FC: ${fcInfo.line} — это не VTOL-сборка. Прошейте с полной очисткой.`, 'warn'); return; }
+    const a = (fcInfo.revision || '').slice(0, 7), b = manifest.revision.slice(0, 7);
+    if (a && a === b) setFw(`${build}. На FC эта же версия — обновление не нужно.`, 'ok');
+    else setFw(`${build}. На FC ${fcInfo.revision || 'неизвестная версия'} — доступно обновление.`, 'warn');
+  }
+
+  async function sha256Hex(buf) {
+    if (!(crypto && crypto.subtle)) return null;
+    const d = await crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(d), b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function getFirmware() {
+    if ($('fwSource').value === 'file') {
+      const f = $('fwFile').files[0];
+      if (!f) throw new Error('Выберите файл .hex.');
+      return { name: f.name, hex: parseIntelHex(await f.text()) };
+    }
+    if (!manifest) await loadManifest();
+    const board = manifest.boards[$('fwBoard').value];
+    if (!board) throw new Error('В сборке нет такой платы.');
+    setFw(`Загрузка ${board.file}…`);
+    const r = await fetch(rawUrl(board.file), { cache: 'no-store' });
+    if (!r.ok) throw new Error(`Не удалось скачать прошивку (HTTP ${r.status}).`);
+    const buf = await r.arrayBuffer();
+    const sum = await sha256Hex(buf);
+    if (sum && sum !== board.sha256) throw new Error('Файл прошивки повреждён при загрузке (не совпала SHA-256). Попробуйте ещё раз.');
+    return { name: `${board.file} (${manifest.revision})`, hex: parseIntelHex(new TextDecoder().decode(buf)) };
+  }
+
+  function download(name, text) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  async function backupSettings() {
+    await enterCli();
+    let out = await cmd('diff all', 20000);
+    // "# " lines in the output look like the prompt: wait for the last line, "save"
+    for (let t = 0; t < 100 && !/\nsave\s*\r?\n/.test(out); t++) {
+      await sleep(100);
+      out = rxText;
+    }
+    if (!/\nsave\s*\r?\n/.test(out)) throw new Error('Не удалось прочитать настройки целиком (diff all). Прошивка отменена.');
+    const lines = out.split(/\r?\n/).filter(l => !/^diff all\s*$/.test(l.trim()) && l.trim() !== '#');
+    lastBackup = lines.join('\n').trim() + '\n';
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    download(`${fcInfo && fcInfo.board ? fcInfo.board : 'fc'}_backup_${stamp}.txt`, lastBackup);
+  }
+
+  async function findDfuDevice(waitMs) {
+    const end = Date.now() + waitMs;
+    for (;;) {
+      const list = await navigator.usb.getDevices();
+      const d = list.find(x => STM32_DFU_FILTERS.some(f => f.vendorId === x.vendorId && f.productId === x.productId));
+      if (d) return d;
+      if (Date.now() > end) return null;
+      await sleep(400);
+    }
+  }
+
+  async function runFlash(device) {
+    const { fw, opts } = pendingFlash;
+    $('btnPickDfu').hidden = true;
+    const flasher = new DfuSeFlasher(device, {
+      log: t => log(`\n[${t}]\n`),
+      progress: (label, f) => { setFw(`${label}…`); setBar(f); },
+    });
+    await flasher.open();
+    await flasher.flash(fw.hex, opts);
+    pendingFlash = null;
+    setBar(1);
+    setFw(`Готово: ${fw.name} записана${opts.verify ? ' и проверена' : ''}. FC перезапускается — подключите его снова.` +
+      (opts.fullErase && lastBackup ? ' Затем «Восстановить настройки из файла», если нужны старые настройки.' : ''), 'ok');
+    fcInfo = null;
+  }
+
+  async function flashFirmware() {
+    if (!('usb' in navigator)) { alert('Для прошивки нужен Chrome или Edge на компьютере (WebUSB).'); return; }
+    await withBusy('прошивка…', async () => {
+      setBar(0);
+      const fw = await getFirmware();
+      const bytes = fw.hex.segments.reduce((a, x) => a + x.data.length, 0);
+      if (fcInfo && fcInfo.board && !hexContainsText(fw.hex.segments, fcInfo.board) &&
+          !confirm(`В прошивке нет названия платы ${fcInfo.board}. Возможно, она для другой платы. Всё равно прошить?`)) return;
+      const opts = { fullErase: $('fwFullErase').checked, verify: $('fwVerify').checked };
+      if (!confirm(`Прошить ${fw.name} (${Math.round(bytes / 1024)} КБ)${opts.fullErase ? ' с ПОЛНОЙ ОЧИСТКОЙ (все настройки сотрутся)' : ''}?\nНе отключайте USB до конца прошивки.`)) return;
+      pendingFlash = { fw, opts };
+
+      let rebooted = false;
+      if (port) {
+        if ($('fwBackup').checked && fcInfo && fcInfo.firmware) {
+          setFw('Сохранение настроек (diff all)…');
+          await backupSettings();
+        }
+        setFw('Перевод FC в режим прошивки…');
+        await enterCli();
+        rxText = '';
+        await send((fcInfo && fcInfo.firmware === 'INAV' ? 'dfu' : 'bl') + '\n');
+        await sleep(800);
+        await disconnect();
+        rebooted = true;
+      }
+      setFw('Поиск устройства DFU…');
+      // Only devices that this page used before are found without a click
+      const dev = await findDfuDevice(rebooted ? 8000 : 0);
+      if (dev) { await runFlash(dev); return; }
+      $('btnPickDfu').hidden = false;
+      setFw('Нажмите «Выбрать DFU-устройство» и выберите STM32 BOOTLOADER (DFU in FS Mode).', 'warn');
+    });
+  }
+
+  async function pickDfuAndFlash() {
+    let dev;
+    try { dev = await navigator.usb.requestDevice({ filters: STM32_DFU_FILTERS }); }
+    catch (e) { if (e.name === 'NotFoundError') setFw('Устройство не выбрано. Нет в списке? Проверьте режим BOOT и драйвер WinUSB (см. ниже).', 'warn'); return; }
+    await withBusy('прошивка…', () => runFlash(dev));
+  }
+
+  async function restoreSettings(text) {
+    await withBusy('восстановление…', async () => {
+      if (!port) throw new Error('Сначала подключите FC.');
+      await enterCli();
+      const skip = /^(#|batch\b|save\b|defaults\b|exit\b|diff\b|$)/;
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => !skip.test(l));
+      const failed = [];
+      for (let i = 0; i < lines.length; i++) {
+        setFw(`Восстановление ${i + 1} из ${lines.length}…`); setBar((i + 1) / lines.length);
+        try { await cmd(lines[i], 5000); } catch (e) { failed.push(lines[i]); }
+      }
+      rxText = '';
+      await send('save\n');
+      await sleep(1500);
+      await disconnect();
+      setFw(failed.length ? `Восстановлено, но ${failed.length} строк не принято (например «${failed[0]}»). FC перезагружается.` :
+        `Восстановлено ${lines.length} строк, сохранено. FC перезагружается.`, failed.length ? 'warn' : 'ok');
+    });
+  }
+
+  $('fwSource').addEventListener('change', () => {
+    const file = $('fwSource').value === 'file';
+    $('fwFileField').hidden = !file; $('fwBoardField').hidden = file;
+    showFirmwareState();
+  });
+  $('fwFile').addEventListener('change', showFirmwareState);
+  $('fwBoard').addEventListener('change', showFirmwareState);
+  $('btnCheckUpdate').addEventListener('click', async () => {
+    try { setFw('Проверка…'); await loadManifest(); showFirmwareState(); }
+    catch (e) { setFw(e.message, 'err'); }
+  });
+  $('btnFlash').addEventListener('click', () => flashFirmware().catch(e => setFw(e.message, 'err')));
+  $('btnPickDfu').addEventListener('click', () => pickDfuAndFlash().catch(e => setFw(e.message, 'err')));
+  $('btnRestore').addEventListener('click', () => $('restoreFile').click());
+  $('restoreFile').addEventListener('change', async () => {
+    const f = $('restoreFile').files[0];
+    $('restoreFile').value = '';
+    if (f && confirm(`Отправить настройки из ${f.name} на FC и сохранить?`)) await restoreSettings(await f.text());
+  });
+
   $('btnConnect').addEventListener('click', async () => {
     if (port) { await disconnect(); return; }
     try { await connect(); } catch (e) { if (e.name !== 'NotFoundError') alert(e.message); await disconnect(); }
@@ -686,8 +1217,13 @@ if (typeof document !== 'undefined') {
     $('noSerial').hidden = false;
     $('btnConnect').disabled = true;
   }
+  if (!('usb' in navigator)) {
+    $('btnFlash').disabled = true;
+    setFw('Прошивка доступна только в Chrome или Edge на компьютере (нужен WebUSB).', 'warn');
+  }
   renderAll();
   setButtons();
+  loadManifest().then(showFirmwareState).catch(() => {});
 }
 </script>
 </body>

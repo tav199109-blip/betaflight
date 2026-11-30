@@ -81,9 +81,9 @@ jobs:
         run: |
           mkdir -p out
           find artifacts -name '*.hex' -print
-          # betaflight_<version>_<BOARD>_<revision>.hex -> <BOARD>.hex
+          # betaflight_<version>_<MCU>_<BOARD>_<revision>.hex -> <BOARD>.hex
           for hex in $(find artifacts -name '*.hex'); do
-            board=$(basename "$hex" .hex | sed -E 's/^betaflight_[^_]+_//; s/_[0-9a-f]{7,}$//')
+            board=$(basename "$hex" .hex | sed -E 's/^betaflight_[^_]+_//; s/^(STM32|AT32|APM32|GD32)[A-Z0-9]*_//; s/_[0-9a-f]{7,}$//')
             cp "$hex" "out/$board.hex"
             echo "$board <- $(basename "$hex")"
           done
