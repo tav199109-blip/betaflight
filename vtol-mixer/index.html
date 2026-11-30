@@ -61,6 +61,13 @@
   .fwstate { font-size: 13px; margin: 8px 0 0; }
   .fwstate.ok { color: var(--ok); } .fwstate.warn { color: var(--warn); } .fwstate.err { color: var(--err); }
   .card.fw h2 .tag { background: #2c3446; }
+  .term { background: #141923; color: #c9d1e0; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    border-radius: 7px; padding: 10px 12px; height: 340px; overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 10px 0 8px; }
+  .term .cmdline { color: var(--accent); }
+  .term .err { color: #ff8a8a; }
+  .cliinput { display: flex; gap: 8px; }
+  .cliinput input { flex: 1; font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 7px 9px; }
+  .quick { display: flex; gap: 6px; flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -125,6 +132,34 @@
         (ImpulseRC Driver Fixer или Zadig) — так же, как для Betaflight App.</p>
       <p class="hint">Репозиторий сборок: <input type="text" id="fwRepo" value="tav199109-blip/betaflight" size="28"></p>
     </details>
+  </div>
+
+  <div class="card" id="cliCard">
+    <h2>CLI полётника</h2>
+    <div class="quick">
+      <button class="small" data-cmd="diff all">diff all</button>
+      <button class="small" data-cmd="dump all">dump all</button>
+      <button class="small" data-cmd="diff">diff</button>
+      <button class="small" data-cmd="dump">dump</button>
+      <button class="small" data-cmd="status">status</button>
+      <button class="small" data-cmd="version">version</button>
+      <button class="small" data-cmd="resource">resource</button>
+      <button class="small" data-cmd="dma show">dma show</button>
+      <button class="small" data-cmd="timer">timer</button>
+      <button class="small" data-cmd="help">help</button>
+    </div>
+    <div class="term" id="term"></div>
+    <div class="cliinput">
+      <input type="text" id="cliInput" placeholder="команда, например: get mixer_   (↑/↓ — история, Enter — отправить)" autocomplete="off" spellcheck="false">
+      <button id="btnCliSend" class="dark">Отправить</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label class="field"><span><input type="checkbox" id="cliAutoSave" checked> dump и diff сразу сохранять в файл</span></label>
+      <button class="small" id="btnTermSave">Сохранить вывод в файл</button>
+      <button class="small" id="btnTermClear">Очистить</button>
+      <button class="small" id="btnCliSaveFc">save — сохранить на FC и перезагрузить</button>
+    </div>
+    <p class="hint">Команды выполняются сразу на полётнике. <code>save</code>, <code>exit</code>, <code>defaults</code>, <code>bl</code> перезагружают FC — после них подключите его снова.</p>
   </div>
 
   <div class="card">
@@ -716,6 +751,10 @@ if (typeof document !== 'undefined') {
     $('btnConnect').disabled = busy;
     $('btnFlash').disabled = busy || !('usb' in navigator);
     $('btnRestore').disabled = busy || !connected;
+    document.querySelectorAll('#cliCard button').forEach(b => {
+      if (b.id !== 'btnTermSave' && b.id !== 'btnTermClear') b.disabled = busy || !connected;
+    });
+    $('cliInput').disabled = !connected;
   }
 
   // ---------- UI ----------
@@ -910,11 +949,28 @@ if (typeof document !== 'undefined') {
     return false;
   }
 
-  async function cmd(line, timeoutMs = 3000) {
+  // dump and diff print "# ..." lines that look like the prompt. Their last line
+  // is "batch end" or "save".
+  const isDumpCommand = line => /^\s*(dump|diff)\b/i.test(line);
+  const dumpComplete = out => /\n(batch end|save)\s*\r?\n(# )?$/.test(out);
+
+  async function cmdRaw(line, timeoutMs = 3000) {
     rxText = '';
     await send(line + '\n');
     if (!await waitPrompt(timeoutMs)) throw new Error(`нет ответа на «${line}»`);
-    const out = rxText;
+    if (isDumpCommand(line)) {
+      const end = Date.now() + Math.max(timeoutMs, 30000);
+      while (!dumpComplete(rxText) && Date.now() < end) {
+        await sleep(100);
+        await waitPrompt(2000);
+      }
+      if (!dumpComplete(rxText)) throw new Error(`«${line}» не закончился — вывод неполный`);
+    }
+    return rxText;
+  }
+
+  async function cmd(line, timeoutMs = 3000) {
+    const out = await cmdRaw(line, timeoutMs);
     if (/ERROR IN/i.test(out)) throw new Error(`FC отклонил «${line}»: ${out.split(/\r?\n/).find(l => /ERROR/.test(l))}`);
     return out;
   }
@@ -1080,13 +1136,7 @@ if (typeof document !== 'undefined') {
 
   async function backupSettings() {
     await enterCli();
-    let out = await cmd('diff all', 20000);
-    // "# " lines in the output look like the prompt: wait for the last line, "save"
-    for (let t = 0; t < 100 && !/\nsave\s*\r?\n/.test(out); t++) {
-      await sleep(100);
-      out = rxText;
-    }
-    if (!/\nsave\s*\r?\n/.test(out)) throw new Error('Не удалось прочитать настройки целиком (diff all). Прошивка отменена.');
+    const out = await cmd('diff all', 20000);
     const lines = out.split(/\r?\n/).filter(l => !/^diff all\s*$/.test(l.trim()) && l.trim() !== '#');
     lastBackup = lines.join('\n').trim() + '\n';
     const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
@@ -1201,6 +1251,77 @@ if (typeof document !== 'undefined') {
     $('restoreFile').value = '';
     if (f && confirm(`Отправить настройки из ${f.name} на FC и сохранить?`)) await restoreSettings(await f.text());
   });
+
+  // ---------- CLI console ----------
+  const term = $('term');
+  const history = [];
+  let historyPos = 0, termText = '';
+  const REBOOT_COMMANDS = /^\s*(save|exit|defaults|bl|dfu|reboot|msc)\b/i;
+
+  function termAppend(text, cls) {
+    termText += text;
+    const span = document.createElement('span');
+    if (cls) span.className = cls;
+    span.textContent = text;
+    term.appendChild(span);
+    term.scrollTop = term.scrollHeight;
+  }
+
+  // the FC echo and the prompt are not part of the answer
+  function cleanOutput(line, out) {
+    const lines = out.replace(/\r/g, '').split('\n');
+    if (lines.length && lines[0].trim() === line.trim()) lines.shift();
+    while (lines.length && /^#?\s*$/.test(lines[lines.length - 1])) lines.pop();
+    return lines.join('\n');
+  }
+
+  async function consoleCommand(line) {
+    line = line.trim();
+    if (!line) return;
+    if (!port) { termAppend('Сначала нажмите «Подключить FC».\n', 'err'); return; }
+    if (busy) return;
+    if (history[history.length - 1] !== line) history.push(line);
+    historyPos = history.length;
+    termAppend(`# ${line}\n`, 'cmdline');
+    busy = true; setButtons();
+    try {
+      await enterCli();
+      if (REBOOT_COMMANDS.test(line)) {
+        rxText = '';
+        await send(line + '\n');
+        await sleep(1500);
+        termAppend(cleanOutput(line, rxText) + '\nFC перезагружается — подключите его снова.\n');
+        await disconnect();
+        return;
+      }
+      const out = cleanOutput(line, await cmdRaw(line, isDumpCommand(line) ? 30000 : 5000));
+      termAppend(out + '\n', /ERROR|UNKNOWN COMMAND/i.test(out) ? 'err' : null);
+      if (isDumpCommand(line) && $('cliAutoSave').checked) {
+        const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+        const name = `${fcInfo && fcInfo.board ? fcInfo.board : 'fc'}_${line.replace(/\s+/g, '_')}_${stamp}.txt`;
+        download(name, out + '\n');
+        termAppend(`[сохранено в файл ${name}]\n`, 'cmdline');
+      }
+    } catch (e) {
+      termAppend(`${e.message}\n`, 'err');
+    } finally {
+      busy = false; setButtons();
+    }
+  }
+
+  $('btnCliSend').addEventListener('click', () => { const v = $('cliInput').value; $('cliInput').value = ''; consoleCommand(v); });
+  $('cliInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); $('btnCliSend').click(); }
+    else if (e.key === 'ArrowUp' && history.length) { e.preventDefault(); historyPos = Math.max(0, historyPos - 1); $('cliInput').value = history[historyPos]; }
+    else if (e.key === 'ArrowDown' && history.length) { e.preventDefault(); historyPos = Math.min(history.length, historyPos + 1); $('cliInput').value = history[historyPos] || ''; }
+  });
+  document.querySelectorAll('#cliCard [data-cmd]').forEach(b => b.addEventListener('click', () => consoleCommand(b.dataset.cmd)));
+  $('btnTermSave').addEventListener('click', () => {
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    download(`cli_${stamp}.txt`, termText);
+  });
+  $('btnTermClear').addEventListener('click', () => { term.textContent = ''; termText = ''; });
+  $('btnCliSaveFc').addEventListener('click', () => { if (confirm('Сохранить настройки на FC и перезагрузить его?')) consoleCommand('save'); });
 
   $('btnConnect').addEventListener('click', async () => {
     if (port) { await disconnect(); return; }

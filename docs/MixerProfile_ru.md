@@ -224,3 +224,12 @@ INAV 9.1 (SPEEDYBEEF405WING): тот же микшер, те же сервы и 
 
 Тесты прошивальщика: `node vtol-mixer/test/test_flash.js vtol-mixer/index.html [прошивка.hex]` — прошивка
 во встроенный макет загрузчика STM32F405 (DfuSe), с проверкой содержимого флеша.
+
+## CLI полётника в редакторе
+
+Блок «CLI полётника»: поле для любых команд (Enter — отправить, ↑/↓ — история), быстрые кнопки
+`diff all`, `dump all`, `diff`, `dump`, `status`, `version`, `resource`, `dma show`, `timer`, `help`.
+Вывод `dump` и `diff` редактор ждёт до последней строки (`batch end` или `save`) и сразу сохраняет в файл.
+«Сохранить вывод в файл» сохраняет всё окно. `save`, `exit`, `defaults`, `bl` перезагружают FC.
+
+Тест на SITL: `node vtol-mixer/test/sitl_console_test.js vtol-mixer/index.html`.
