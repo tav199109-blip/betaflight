@@ -1161,7 +1161,18 @@ if (typeof document !== 'undefined') {
       log: t => log(`\n[${t}]\n`),
       progress: (label, f) => { setFw(`${label}…`); setBar(f); },
     });
-    await flasher.open();
+    try {
+      await flasher.open();
+    } catch (e) {
+      $('btnPickDfu').hidden = false;
+      if (/access denied|security/i.test(e.message)) {
+        throw new Error('Нет доступа к устройству DFU (Access denied). 1) Закройте Betaflight App, INAV Configurator, ' +
+          'STM32CubeProgrammer и другие вкладки, которые подключены к плате. 2) Windows: для «STM32 BOOTLOADER» нужен ' +
+          'драйвер WinUSB — поставьте его через ImpulseRC Driver Fixer или Zadig, затем выньте и вставьте USB. ' +
+          '3) Linux: нужно правило udev для 0483:df11.');
+      }
+      throw e;
+    }
     await flasher.flash(fw.hex, opts);
     pendingFlash = null;
     setBar(1);
