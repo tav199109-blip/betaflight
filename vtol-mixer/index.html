@@ -1191,7 +1191,7 @@ if (typeof document !== 'undefined') {
         setFw('Перевод FC в режим прошивки…');
         await enterCli();
         rxText = '';
-        await send((fcInfo && fcInfo.firmware === 'INAV' ? 'dfu' : 'bl') + '\n');
+        await send((fcInfo && fcInfo.firmware === 'INAV' ? 'dfu' : 'bl rom') + '\n');
         await sleep(800);
         await disconnect();
         rebooted = true;
